@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-src receptor-3d://viewer; object-src 'none'">
+<title>Scientific Explorer | Receptor</title>
+<link rel="stylesheet" href="explorer.css">
+<script defer src="../../node_modules/echarts/dist/echarts.min.js"></script>
+<script defer src="demo-scenes.js"></script>
+<script defer src="demo-product-data.js"></script>
+<script defer src="demo-structures.js"></script>
+<script defer src="demo-no-supplier.js"></script>
+<script defer src="molecule-3d.js"></script>
+<script defer src="product-page.js"></script>
+<script defer src="audit.js"></script>
+<script defer src="tour.js"></script>
+<script defer src="demo-catalog.js"></script>
+<script defer src="pilot.js"></script>
+<script defer src="research-journeys.js"></script>
+<script defer src="research.js"></script>
+<script defer src="explorer.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true">✣</span><div><strong>Scientific Explorer</strong><small>SCIENTIFIC EXPLORER / 合成目录示例</small></div></div>
+  <div class="search"><input type="search" id="search" aria-label="搜索实体" placeholder="搜索 ALK1、SKU 或 UniProt…"><div id="hits"></div></div>
+  <div class="top-actions"><button id="page-back" data-action="page-back" aria-label="返回上一页" aria-keyshortcuts="Alt+ArrowLeft" disabled>← 返回上一页</button><button id="tour-start" data-action="tour-start">演示模式</button><button id="workspace"></button></div>
+</header>
+<div class="page">
+  <aside class="rail"><p class="eyebrow">演示路线</p><nav id="scenes" aria-label="演示路线"></nav><section class="rail-note"><b>从标准 ID 出发</b><p>商品 → 受体 → 科研证据</p><p>项目来源和公共证据可逐边查看。</p></section></aside>
+  <main>
+    <section id="hero" class="hero"></section>
+    <nav class="tabs" id="tabs" aria-label="科研视图"></nav>
+    <section id="body"></section>
+  </main>
+</div>
+<div id="tour-dock"></div>
+</body>
+</html>

@@ -1,0 +1,413 @@
+const byId = id => document.getElementById(id);
+const html = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const link = (url, name = '查看来源 ↗') => url ? '<a target="_blank" rel="noopener noreferrer" href="'+html(url)+'">'+html(name)+'</a>' : '';
+const colors = {protein:'#365bc2',product:'#087f70',pathway:'#7770c1',go:'#9d691b',complex:'#ba556a',family:'#ba556a',context:'#647488'};
+const typeName = {protein:'蛋白 / 受体',product:'商品',pathway:'通路',go:'GO 功能',complex:'复合物',family:'家族',context:'研究背景'};
+const views = [['pilot','试点目录'],['products','商品'],['network','网络'],['discover','功能发现'],['pathway','通路'],['compare','比较'],['context','研究背景'],['audit','来源与范围']];
+const state = {scene:scenes[0], view:'network', focus:scenes[0].focus, level:2, hops:1, source:'', species:'', type:'', edge:'', history:[], discover:'', saved:[]};
+const stored = localStorage.getItem('scientific-explorer:list');
+try { state.saved = (JSON.parse(stored) || []).filter(item=>scenes.some(scene=>scene.id===item.scene && scene.nodes.some(node=>node.id===item.id))); } catch {}
+let chart, zoom = 1, highlight = [];
+const find = id => state.scene.nodes.find(node=>node.id===id);
+const findIn = (scene,id) => scene.nodes.find(node=>node.id===id);
+const speciesMatches = node => !state.species || !node.species || node.species.split(' / ').includes(state.species);
+const isSaved = id => state.saved.some(item=>item.scene===state.scene.id && item.id===id);
+const button = (action, value, label, opts={}) =>
+  '<button data-action="'+action+'" data-value="'+html(value)+'"'+(opts.active?' class="active" aria-pressed="true"':'')+'>'+html(label)+'</button>';
+function chooseScene(id) {
+  state.scene = scenes.find(scene=>scene.id===id);
+  Object.assign(state,{focus:state.scene.focus, level:2,hops:1,edge:'',history:[],discover:'',species:'',type:''});
+  highlight=[];
+}
+function focus(id) {
+  if (!find(id)) return;
+  if (id!==state.focus) state.history.push(state.focus);
+  Object.assign(state,{focus:id,level:2,hops:1,edge:'',view:'network'});
+  highlight=[];
+}
+function edges() {
+  return state.scene.edges.filter(edge=>!state.source || edge.source===state.source);
+}
+function project() {
+  const seen = new Set([state.focus]);
+  for (let step=0;step<state.hops;step++) {
+    const prior = new Set(seen);
+    for (const edge of edges()) {
+      if (prior.has(edge.from)) seen.add(edge.to);
+      if (prior.has(edge.to)) seen.add(edge.from);
+    }
+  }
+  const nodes = state.scene.nodes.filter(node=>seen.has(node.id) && (node.id===state.focus || speciesMatches(node)));
+  const ids = new Set(nodes.map(node=>node.id));
+  return {nodes,edges:edges().filter(edge=>ids.has(edge.from)&&ids.has(edge.to))};
+}
+function routes(start, distance=2) {
+  const paths = new Map([[start,[]]]);
+  const queue = [start];
+  for (const id of queue) {
+    const steps = paths.get(id);
+    if (steps.length===distance || (id!==start && find(id).type==='product')) continue;
+    for (const edge of edges()) {
+      const next = edge.from===id ? edge.to : edge.to===id ? edge.from : '';
+      if (!next || paths.has(next) || !speciesMatches(find(next))) continue;
+      paths.set(next,[...steps,{edge,from:id,to:next}]);
+      queue.push(next);
+    }
+  }
+  return paths;
+}
+function pathText(path) {
+  if(!path.length) return '';
+  return [find(path[0].from).label,...path.map(step=>find(step.to).label)].join(' → ');
+}
+function evidenceList(list) {
+  return list.length ? '<div class="evidence-list">'+list.map(edge=>'<div class="evidence '+(state.edge===edge.id?'selected':'')+'">'+button('edge',edge.id,edge.label) +edgeOrigin(edge)+'<p>'+html(find(edge.from).label)+' → '+html(find(edge.to).label)+'</p><small>'+html(edge.reference)+'</small>'+(edge.note?'<p>'+html(edge.note)+'</p>':'')+link(edge.url)+'</div>').join('')+'</div>' : '<p class="muted">当前筛选下没有关系。</p>';
+}
+function render() {
+  releaseMoleculeViewer();
+  chart?.dispose();
+  chart=null;
+  const s = state.scene, current=find(state.focus);
+  byId('hero').hidden=['product','pilot'].includes(state.view);
+  byId('workspace').textContent='研究清单 · '+state.saved.length;
+  byId('scenes').innerHTML=scenes.map((scene,index)=>'<section class="route '+(scene===s?'chosen':'')+'"><small>0'+(index+1)+' / '+html(scene.theme)+'</small>'+button('scene',scene.id,scene.title,{active:scene===s})+'</section>').join('');
+  byId('hero').innerHTML='<div class="hero-copy"><p class="eyebrow">'+html(s.theme)+' / '+html(s.module)+'</p><h1>'+html(s.title)+'</h1><p>'+html(s.question)+'</p></div><div class="hero-stats"><div><b>'+s.nodes.filter(n=>n.type==='product').length+'</b><span>样本商品</span></div><div><b>'+s.nodes.length+'</b><span>实体</span></div><div><b>'+s.edges.length+'</b><span>可追溯关系</span></div></div>';
+  byId('tabs').innerHTML=views.map(([id,label])=>button('view',id,label,{active:state.view===id||(id==='products'&&state.view==='product')})).join('');
+  const layouts={pilot:renderPilot,product:renderProduct,products:renderProducts,network:renderNetwork,discover:renderDiscover,pathway:renderPathway,compare:renderCompare,context:renderContext,audit:renderAudit,workspace:renderWorkspace};
+  byId('body').innerHTML=layouts[state.view](current);
+  if (state.view==='network') drawNetwork();
+  updatePageBack();
+  renderTour();
+}
+function selectFilter(id, label, values, selected) {
+  return '<label class="filter">'+label+'<select id="'+id+'" aria-label="'+html(label)+'">'+values.map(([value,text])=>'<option value="'+html(value)+'"'+(selected===value?' selected':'')+'>'+html(text)+'</option>').join('')+'</select></label>';
+}
+function filters(showType=false) {
+  return '<div class="filters">'+selectFilter('source','证据来源',[['','全部'],['项目','项目'],['外部','外部']],state.source)+selectFilter('species','物种',[['','全部'],['人','人'],['鼠','鼠']],state.species)+(showType?selectFilter('type','商品类型',[['','全部'],...[...new Set(state.scene.nodes.filter(n=>n.type==='product').map(n=>n.detail))].map(x=>[x,x])],state.type):'')+'</div>';
+}
+function renderNetwork(node) {
+  const {nodes,edges: visibleEdges}=project();
+  const selected=visibleEdges.find(edge=>edge.id===state.edge);
+  const selectedProduct=selected?[find(selected.from),find(selected.to)].find(item=>item.type==='product'):null;
+  const nearby=edges().filter(edge=>[edge.from,edge.to].includes(node.id));
+  const candidates=productsFrom(node.id,state.hops).filter(([product])=>product.id!==node.id);
+  const legend=Object.keys(colors).filter(type=>state.scene.nodes.some(n=>n.type===type)).map(type=>'<span><i class="key '+type+'"></i>'+typeName[type]+'</span>').join('');
+  const levels=['总览','模块','实体','证据'].map((label,index)=>button('level',index,'L'+index+' '+label,{active:index===state.level})).join('');
+  return '<div class="grid"><section class="panel network"><div class="panel-head"><div><h2>关系网络</h2><p>'+ (state.level<2?'按研究领域与模块下钻': nodes.length+' 个实体 · '+visibleEdges.length+' 条可见关系')+'</p></div><div class="levels">'+levels+'</div></div>'+
+    '<div class="controls">'+filters()+'<div class="levels">'+button('hop',1,'1 跳',{active:state.hops===1})+button('hop',2,'2 跳',{active:state.hops===2})+button('back','','返回')+button('center','','回到中心')+'</div></div>'+
+    '<div id="graph" aria-label="可交互关系图"></div>'+
+    '<div class="legend">'+legend+'<span>实线 项目</span><span>虚线 外部</span><span>点线 语义锚点</span></div>'+
+    '<details class="graph-list"><summary>用列表浏览实体与关系</summary><div class="chips">'+nodes.map(n=>button('focus',n.id,n.label)).join('')+'</div>'+evidenceList(visibleEdges)+'</details></section>'+
+    '<aside class="panel inspector"><p class="eyebrow">'+(selected?'关系详情':typeName[node.type])+'</p><h2>'+html(selected ? selected.label : node.label)+'</h2>'+
+    (selected?(selectedProduct?productButton(selectedProduct):'')+evidenceList([selected]):'<p class="identity">'+html([node.sku,node.detail,node.species].filter(Boolean).join(' · '))+'</p><p>'+html(node.note)+'</p>'+nodeOrigin(node)+(node.type==='product'?button('product',node.id,'商品详情'):link(node.url,'标准记录 ↗'))+
+    '<div class="inspector-actions">'+button('view','discover','按功能找商品')+button('save',node.id,isSaved(node.id)?'移出研究清单':'加入研究清单')+'</div><h3>'+ (state.level===3?'证据记录':'关联证据')+'</h3>'+evidenceList(nearby.slice(0,state.level===3?nearby.length:3))+(candidates.length?'<h3>关联商品</h3><div class="chips">'+candidates.map(([product])=>button('product',product.id,product.label)).join('')+'</div>':''))+'</aside></div>'+(node.id==='egfr'?renderMoleculePanel('receptor'):'');
+}
+function drawNetwork() {
+  const container=byId('graph');
+  chart=echarts.init(container);
+  zoom=1;
+  const {nodes,edges:local}=project();
+  const graphFocus=state.focus;
+  const aggregate=state.level<2;
+  const emphasized=id=>highlight.includes(id)||state.edge===id;
+  const graphNodes=aggregate
+    ? (state.level===0?scenes:[state.scene]).map((scene,index)=>({id:scene.id,name:(state.level===0?scene.theme:scene.module)+'\n'+scene.nodes.filter(node=>node.type==='product').length+' 件样本商品',symbol:'roundRect',symbolSize:[150,58],x:index*180,y:100,itemStyle:{color:'#e0e9ff',borderColor:colors.protein,borderWidth:2},label:{position:'inside'}}))
+    : nodes.map((node,index)=>({id:node.id,name:node.label,symbol:node.type==='product'?'roundRect':node.type==='complex'?'diamond':'circle',
+      x:node.id===graphFocus?340:340+210*Math.cos(index*2.4),y:node.id===graphFocus?190:190+130*Math.sin(index*2.4),
+      symbolSize:node.id===graphFocus?42:26,itemStyle:{color:colors[node.type],borderColor:'#fff',borderWidth:2},
+      label:{position:'bottom',fontWeight:node.id===graphFocus?700:500,width:150,overflow:'truncate'}}));
+  chart.setOption({animation:false,tooltip:{show:false},series:[{type:'graph',layout:aggregate?'none':'force',roam:true,draggable:!aggregate,
+    zoom:aggregate?1:0.79,scaleLimit:{min:0.55,max:3.6},force:{repulsion:state.hops===2?320:470,gravity:0.13,edgeLength:[83,145]},
+    emphasis:{focus:'adjacency',lineStyle:{width:4}},label:{show:true,color:'#182a48',fontSize:12,backgroundColor:'rgba(247,250,254,.93)',padding:[3,5],borderRadius:4},
+    data:graphNodes,links:aggregate?[]:local.map(edge=>({id:edge.id,source:edge.from,target:edge.to,name:edge.label,
+      lineStyle:{color:emphasized(edge.id)?'#e17828':'#788ba8',type:edge.label==='Semantic Binding Anchor'?'dotted':edge.source==='项目'?'solid':'dashed',curveness:0.08,width:emphasized(edge.id)?4:1.7,opacity:0.8}}))}]});
+  chart.on('click',event=>{
+    if (event.dataType==='edge') return act('edge',event.data.id);
+    if (aggregate) trackPage(()=>{
+      if(state.scene.id!==event.data.id) chooseScene(event.data.id);
+      state.level=state.level===0?1:2;
+      render();
+    });
+    else act('focus',event.data.id);
+  });
+  let pending;
+  const currentChart=chart;
+  chart.on('graphroam',event=>{
+    if (!event.zoom) return;
+    zoom*=event.zoom;
+    clearTimeout(pending);
+    pending=setTimeout(()=>{
+      if(chart!==currentChart) return;
+      const next=zoom>1.38?Math.min(3,state.level+1):zoom<0.78?Math.max(0,state.level-1):state.level;
+      if(next!==state.level){state.level=next;state.edge='';render();}
+    },135);
+  });
+}
+function productRoute(productId, matches, depth) {
+  const options=edges().flatMap(edge=>{
+    const from=edge.from===productId?edge.to:edge.to===productId?edge.from:null;
+    const path=from?matches.get(from):null;
+    return path&&path.length<depth?[ [...path,{edge,from,to:productId}] ]:[];
+  });
+  const construct=path=>Number(path.at(-1).edge.label.startsWith('售卖'));
+  return options.sort((a,b)=>a.length-b.length||construct(b)-construct(a))[0];
+}
+function productsFrom(start, depth=2) {
+  const matches=routes(start,depth);
+  return state.scene.nodes.filter(n=>n.type==='product'&&n.id!==start&&speciesMatches(n)
+    && (!state.type||state.type===n.detail)).flatMap(n=>{
+    const path=productRoute(n.id,matches,depth);
+    return path?[[n,path]]:[];
+  });
+}
+function productButton(node) {
+  return button('product',node.id,'查看 '+node.label+' 商品页').replace('<button ','<button class="product-cta" ');
+}
+function card(n,path=[]) {
+  return '<article class="card"><p class="eyebrow product-type">'+html(n.detail)+'</p><h3>'+html(n.label)+'</h3><p class="identity">'+html([n.sku,n.id.startsWith('T')?n.id:'',n.species].filter(Boolean).join(' · '))+'</p><p>'+html(n.note)+'</p>'+
+    (path.length?'<p class="path-text">候选路径 · '+html(pathText(path))+'</p><details><summary>查看路径依据</summary>'+evidenceList(path.map(step=>step.edge))+'</details>':'')+
+    '<div class="card-actions">'+productButton(n)+button('focus',n.id,'查看关系')+(path.length?button('highlight',path[0].from+'|'+n.id,'高亮路径'):'')+button('save',n.id,isSaved(n.id)?'移出研究清单':'加入研究清单')+'</div>'+link(n.url,'供应商资料 ↗')+'</article>';
+}
+function renderDiscover() {
+  const s=state.scene;
+  const entries=s.nodes.filter(n=>['go','pathway','family','complex'].includes(n.type));
+  const choice=entries.find(n=>n.id===state.discover)||entries[0];
+  const candidates=choice?productsFrom(choice.id,3):[];
+  return '<section class="panel padded"><div class="panel-head"><div><h2>从科研问题找商品</h2><p>按 GO、通路或家族找商品。路径箭头表示浏览顺序，关系类型与证据在卡片内展开。</p></div>'+filters(true)+'</div>'+
+    '<div class="discovery">'+['go','pathway','family','complex'].filter(type=>entries.some(n=>n.type===type)).map(type=>'<div><b>'+typeName[type]+'</b><div class="chips">'+entries.filter(n=>n.type===type).map(n=>button('discover',n.id,n.label,{active:n===choice})).join('')+'</div></div>').join('')+'</div>'+
+    (choice?'<div class="result-head"><h3>'+html(choice.label)+' · '+candidates.length+' 个候选</h3>'+link(choice.url,choice.detail+' ↗')+'</div>':'')+
+    groupDiscovery(candidates)+
+    (candidates.length?'':'<p class="muted">当前样本与筛选条件下没有商品路径。</p>')+'</section>';
+}
+function groupDiscovery(candidates) {
+  const groups=new Map();
+  for(const entry of candidates) {
+    const target=find(entry[1].at(-1).from);
+    if(!groups.has(target.id)) groups.set(target.id,{target,entries:[]});
+    groups.get(target.id).entries.push(entry);
+  }
+  const ordered=[...groups.values()].sort((a,b)=>Number(b.target.id==='vegfr2')-Number(a.target.id==='vegfr2'));
+  return ordered.map(({target,entries})=>'<section class="discovery-group"><h3>'+html(target.label)+' · '+entries.length+' 个商品</h3><div class="cards">'+
+    entries.map(([product,path])=>card(product,path)).join('')+'</div></section>').join('');
+}
+
+function demoProductLinks(node) {
+  const anchors=edges().flatMap(edge=>{
+    const other=edge.from===node.id?edge.to:edge.to===node.id?edge.from:null;
+    return other&&['protein','complex','family'].includes(find(other).type)?[find(other)]:[];
+  });
+  const same=new Map(), cross=new Map();
+  for(const from of anchors) {
+    for(const [other,path] of productsFrom(from.id,1)) {
+      if(other.id!==node.id) same.set(other.id,{other,note:from.label,path});
+    }
+    for(const edge of edges()) {
+      const id=edge.from===from.id?edge.to:edge.to===from.id?edge.from:null;
+      const entry=id?find(id):null;
+      if(!entry||!['go','pathway'].includes(entry.type)) continue;
+      for(const [other,path] of productsFrom(entry.id,2)){
+        if(other.id===node.id||path.at(-1).from===from.id) continue;
+        if(!cross.has(other.id)) cross.set(other.id,{other,note:entry.label+' → '+find(path.at(-1).from).label,path});
+      }
+    }
+  }
+  for(const id of same.keys()) cross.delete(id);
+  return (same.size||cross.size)?'<section class="panel padded product-next" id="related-products"><h2>继续找商品</h2>'+
+    [[cross,'通过功能或通路发现的其他商品'],[same,'共享受体或项目归类']].filter(([items])=>items.size).map(([items,title])=>
+      '<h3>'+title+'</h3><div class="product-options">'+[...items.values()].sort((a,b)=>Number(b.other.id==='DEMO-P006')-Number(a.other.id==='DEMO-P006')).slice(0,8).map(({other,note,path})=>
+        '<article><p>'+html(note)+'</p>'+productButton(other)+'<details><summary>查看关联依据</summary>'+
+        '<p>'+html(pathText(path))+'</p>'+evidenceList(path.map(step=>step.edge))+'</details></article>').join('')+'</div>').join('')+'</section>':'';
+}
+
+function renderPathway() {
+  const s=state.scene;
+  const cols=s.groups.map(([label,...ids])=>'<div class="compartment"><small>'+html(label)+'</small>'+
+    ids.filter(id=>speciesMatches(find(id))).map(id=>button('focus',id,find(id).label)).join('')+'</div>');
+  const overlap=s.id==='egfr'?'<section class="panel padded"><h2>两条通路的参与者</h2><p>仅统计演示所选参与者。'+badge('LLM 整理·样本交集','llm')+'</p><table><thead><tr><th>分支</th><th>分支受体</th><th>共享 · SHC1 / GRB2 / SOS1</th></tr></thead><tbody><tr><td>'+link(egfr,'EGFR–SHC1 ↗')+'</td><td>EGFR</td><td class="heat">● ● ●</td></tr><tr><td>'+link(erbb2,'ERBB2–SHC1 ↗')+'</td><td>ERBB2</td><td class="heat">● ● ●</td></tr></tbody></table></section>':'';
+  return '<section class="panel padded"><div class="panel-head"><div><h2>'+html(s.mapTitle)+'</h2><p>'+ (s.id==='integrin'?'从家族到复合物的组成导航':'按反应阶段浏览选定参与者与来源')+'</p></div>'+filters()+'</div><div class="pathway-map">'+cols.join('<span class="map-arrow" aria-hidden="true">'+(s.id==='integrin'?'›':'→')+'</span>')+'</div>'+
+    (s.id==='alk'?'<p>胞外 BMP9 / BMP10 与膜上 ACVRL1 结合。SMAD1 展示所选下游读出。</p>':'')+
+    '<div class="chips">'+s.nodes.filter(n=>n.type==='pathway').map(n=>link(n.url,n.detail+' ↗')).join(' ')+'</div>'+evidenceList(edges().filter(e=>/通路|配体结合|组成亚基|家族成员|异源/.test(e.label)))+'</section>'+overlap;
+}
+function renderCompare() {
+  const s=state.scene;
+  const list=s.nodes.filter(n=>n.type==='product'&&speciesMatches(n)&&(!state.type||n.detail===state.type)&&edges().some(e=>e.from===n.id||e.to===n.id));
+  const assays = s.id==='egfr'?'<section class="panel padded"><h2>Lapatinib 活性矩阵</h2><p>人 ERBB 受体构建，细胞 split TEV 招募报告，SH2(GRB2) 适配器；IC₅₀（nM），Fig. 5。'+badge('公开来源·已查证','public')+' '+badge('LLM 整理·矩阵','llm')+' '+link(lab,'原论文 ↗')+'</p><div class="table-scroll"><table><thead><tr><th>商品 / 测定对象</th><th>EGFR</th><th>ERBB2/ERBB3</th><th>ERBB4</th></tr></thead><tbody><tr><td>Lapatinib</td><td class="heat light">= 305 nM</td><td class="heat strong">= 72 nM</td><td class="heat">= 166 nM</td></tr><tr><td>Erlotinib / Cetuximab</td><td colspan="3" class="missing">同一测定的记录未收录</td></tr></tbody></table></div></section>':'';
+  return '<section class="panel padded"><div class="panel-head"><div><h2>比较同场景商品</h2><p>通过身份、类型、关联对象和证据比较研究工具。</p></div>'+filters(true)+'</div><div class="table-scroll"><table><thead><tr><th>商品</th><th>类型 / 物种</th><th>关联对象与依据</th><th>清单</th></tr></thead><tbody>'+list.map(n=>'<tr><td>'+productButton(n)+'<div class="identity">'+html(n.sku||n.id)+'</div>'+link(n.url,'供应商资料 ↗')+'</td><td>'+html(n.detail)+'<br>'+html(n.species||'见测定')+'</td><td>'+edges().filter(e=>e.from===n.id).map(e=>'<div>'+html(find(e.to).label+' · '+e.label)+' '+link(e.url)+'</div>').join('')+'</td><td>'+button('save',n.id,isSaved(n.id)?'移出研究清单':'加入研究清单')+'</td></tr>').join('')+'</tbody></table></div></section>'+assays;
+}
+function renderContext() {
+  const s=state.scene;
+  if(s.id==='alk') return '<section class="panel padded"><h2>身份与构建体</h2><p>'+badge('公开来源·UniProt 与供应商资料','public')+' '+badge('LLM 整理·覆盖条带','llm')+'</p><div class="table-scroll"><table><thead><tr><th>对象</th><th>TaxID</th><th>UniProt</th><th>商品覆盖</th></tr></thead><tbody><tr><td>'+button('focus','acvrl1','人 ACVRL1 / ALK1')+'</td><td>9606</td><td>'+link(uni('P37023'),'P37023 ↗')+'</td><td><div class="construct"><i></i></div>D22–Q118 · Fc</td></tr><tr><td>'+button('focus','acvrl1-mouse','鼠 Acvrl1')+'</td><td>10090</td><td>'+link(uni('Q61288'),'Q61288 ↗')+'</td><td><div class="construct"><i></i></div>D23–P119 · Fc</td></tr></tbody></table></div><p class="muted">条带按约 500 aa 的全长蛋白比例展示样例构建体的覆盖区段。</p><div class="review"><b>待审核身份冲突</b><p>演示一条合成的身份冲突。待审核记录需核对标准身份。</p>'+link(uni('Q9UM73'),'ALK Q9UM73 ↗')+'</div></section>'+
+    '<section class="panel padded"><h2>表达、疾病与结构</h2><div class="table-scroll"><table><thead><tr><th>RNA 数据集</th><th>内皮细胞</th><th>淋巴内皮细胞</th><th>脂肪细胞</th></tr></thead><tbody><tr><td>HPA v24 · 全身单细胞</td><td class="heat">类型增强</td><td class="heat">类型增强</td><td class="heat">类型增强</td></tr><tr><td>HPA v24 · 脑单核</td><td class="heat strong">类型富集</td><td class="missing">样本未列</td><td class="missing">样本未列</td></tr></tbody></table></div><p class="muted">颜色对应 HPA 定性类别。RNA 表达和商品适用性需分别核对。</p><div class="cards">'+s.nodes.filter(n=>n.type==='context').map(n=>'<article class="card"><p class="eyebrow">'+html(n.detail)+'</p><h3>'+html(n.label)+'</h3>'+nodeOrigin(n)+'<p>'+html(n.note)+'</p>'+link(n.url)+(n.id==='4fao'?'<p>'+link('https://www.rcsb.org/3d-view/4FAO','打开 3D 结构 ↗')+'</p>':'')+'</article>').join('')+'</div></section>';
+  const nodes=s.nodes.filter(n=>['protein','complex','family'].includes(n.type));
+  return '<section class="panel padded"><h2>身份与研究背景</h2><div class="cards">'+nodes.map(n=>'<article class="card"><p class="eyebrow">'+html(n.detail)+'</p><h3>'+html(n.label)+'</h3><p>'+html(n.note)+'</p>'+button('focus',n.id,'查看关系')+' '+link(n.url)+'</article>').join('')+'</div></section>';
+}
+function renderWorkspace() {
+  const entries=state.saved.map(item=>{
+    const scene=scenes.find(s=>s.id===item.scene);
+    return {node:findIn(scene,item.id),scene};
+  });
+  return '<section class="panel padded"><div class="panel-head"><div><h2>研究清单</h2><p>收藏商品、靶点和通路。导出包含关系路径与证据来源。</p></div>'+(entries.length?button('export','','导出 CSV'):'')+'</div>'+
+    (entries.length?'<div class="cards">'+entries.map(({node,scene})=>'<article class="card"><p class="eyebrow">'+html(scene.title)+'</p><h3>'+html(node.label)+'</h3><p>'+html([node.sku,node.detail,node.species].filter(Boolean).join(' · '))+'</p>'+
+      '<p class="muted">'+scene.edges.filter(e=>e.from===node.id||e.to===node.id).length+' 条关联证据</p><div class="card-actions">'+(node.type==='product'?button('open-saved-product',scene.id+'|'+node.id,'查看 '+node.label+' 商品页'):'')+button('open-saved',scene.id+'|'+node.id,'查看关联')+button('remove',scene.id+'|'+node.id,'移除')+'</div></article>').join('')+'</div>':'<p class="muted">清单为空。可从实体详情或商品比较加入条目。</p>')+'</section>';
+}
+function persist() {
+  localStorage.setItem('scientific-explorer:list',JSON.stringify(state.saved));
+}
+function exportList() {
+  const line = cells => cells.map(cell=>'"'+String(cell??'').replaceAll('"','""')+'"').join(',');
+  const output=[line(['演示路线','对象','类型','SKU','内部 ID','物种','关系路径','来源','依据及记录 ID','来源链接','商品或标准链接'])];
+  for (const entry of state.saved) {
+    const scene=scenes.find(item=>item.id===entry.scene);
+    const node=findIn(scene,entry.id);
+    const adjacent=scene.edges.filter(edge=>edge.from===node.id||edge.to===node.id);
+    for (const edge of adjacent.length?adjacent:[null]) {
+      output.push(line([scene.title,node.label,node.detail,node.sku,node.id,node.species,
+        edge?findIn(scene,edge.from).label+' → '+edge.label+' → '+findIn(scene,edge.to).label:'',
+        edge?.source,edge?.reference,edge?.url,node.url]));
+    }
+  }
+  const url=URL.createObjectURL(new Blob(['\ufeff',output.join('\r\n')],{type:'text/csv;charset=utf-8'}));
+  const a=document.createElement('a');
+  a.href=url; a.download='scientific-explorer-research.csv'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+const pageHistory=[];
+let trackingPage=false;
+
+function pageSnapshot() {
+  const {saved,...current}=state;
+  return {current:{...current,history:[...current.history]},pilot:{...pilot},presentation,
+    highlight:[...highlight],scroll:window.scrollY,
+    expanded:[...byId('body').querySelectorAll('details')].flatMap((element,index)=>element.open?[index]:[]),
+    candidate:byId('pilot-candidate-query')?.value,
+    focus:document.activeElement?.dataset.action ? {
+      action:document.activeElement.dataset.action,value:document.activeElement.dataset.value
+    } : null};
+}
+
+function pageKey({current,pilot,presentation}) {
+  const {view,scene,focus,discover,edge}=current;
+  return JSON.stringify([view,scene.id,focus,discover,edge,view==='pilot'?pilot.id:'',
+    view==='pilot'?pilot.page:0,presentation?.tour.id,presentation?.index]);
+}
+
+function updatePageBack() {
+  byId('page-back').disabled=!pageHistory.length;
+}
+
+function trackPage(change) {
+  if(trackingPage) return change();
+  const before=pageSnapshot();
+  trackingPage=true;
+  try {
+    const result=change();
+    if(pageKey(before)!==pageKey(pageSnapshot())) pageHistory.push(before);
+    return result;
+  } finally {
+    trackingPage=false;
+    updatePageBack();
+  }
+}
+
+function restorePage() {
+  const previous=pageHistory.pop();
+  if(!previous) return;
+  Object.assign(state,previous.current);
+  Object.assign(pilot,previous.pilot);
+  presentation=previous.presentation;
+  highlight=previous.highlight;
+  render();
+  const details=byId('body').querySelectorAll('details');
+  for(const index of previous.expanded) if(details[index]) details[index].open=true;
+  const filter=byId('pilot-candidate-query');
+  if(filter&&previous.candidate!==undefined){
+    filter.value=previous.candidate;
+    filter.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  window.scrollTo(0,previous.scroll);
+  const target=previous.focus&&[...document.querySelectorAll('[data-action]')].find(element=>
+    element.dataset.action===previous.focus.action&&element.dataset.value===previous.focus.value&&element.getClientRects().length
+  );
+  (target||document.querySelector('.pilot-heading h2, .product-intro h2')||byId('search'))?.focus({preventScroll:true});
+}
+
+function act(action,value) {
+  if(action==='page-back') return restorePage();
+  return trackPage(()=>performAction(action,value));
+}
+
+function performAction(action,value) {
+  if(action==='scene'){chooseScene(value);if(['workspace','product','pilot'].includes(state.view))state.view='network';}
+  if(action.startsWith('pilot-')){
+    byId('hits').innerHTML='';
+    return pilotAction(action,value);
+  }
+  if(action==='view'&&value==='pilot') return pilotReset();
+  if(action==='view') state.view=value;
+  if(action==='focus') focus(value);
+  if(action==='product'){focus(value);state.view='product';window.scrollTo(0,0);render();document.querySelector('.product-intro h2')?.focus({preventScroll:true});return;}
+  if(action==='product-jump'){byId('product-'+value)?.scrollIntoView({block:'start'});return;}
+  if(action.startsWith('tour-')) return tourAction(action,value);
+  if(action==='highlight'){
+    const [start,end]=value.split('|');
+    focus(start);
+    const path=productRoute(end,routes(start,3),3)||[];
+    highlight=path.map(step=>step.edge.id);
+    state.hops=Math.max(1,path.length);
+  }
+  if(action==='discover') state.discover=value;
+  if(action==='level'){state.level=Number(value);state.edge='';}
+  if(action==='hop'){state.hops=Number(value);state.level=2;state.edge='';}
+  if(action==='edge'){
+    const edge=state.scene.edges.find(item=>item.id===value);
+    if(!edge) return;
+    if(state.view!=='network'||!project().edges.includes(edge)) focus(edge.from);
+    state.edge=value;state.level=3;state.view='network';
+  }
+  if(action==='center'){focus(state.scene.focus);state.history=[];}
+  if(action==='back'&&state.history.length){state.focus=state.history.pop();state.level=2;state.edge='';}
+  if(action==='save'){
+    if(isSaved(value)) state.saved=state.saved.filter(item=>item.scene!==state.scene.id||item.id!==value);
+    else state.saved.push({scene:state.scene.id,id:value});
+    persist();
+  }
+  if(action==='remove'){
+    state.saved=state.saved.filter(item=>item.scene+'|'+item.id!==value);
+    persist();
+  }
+  if(action==='open-saved'||action==='open-saved-product'||action==='search'){
+    const [scene,id]=value.split('|');chooseScene(scene);state.source='';focus(id);
+    if(action==='open-saved-product') return act('product',id);
+    if(action==='search'){if(find(id).type==='product')state.view='product';byId('hits').innerHTML='';byId('search').value='';}
+  }
+  if(action==='export') return exportList();
+  render();
+}
+document.addEventListener('click',event=>{
+  const target=event.target.closest('[data-action]');
+  if(target) {
+    if(target.dataset.action==='page-back') restorePage();
+    else trackPage(()=>{if(!followTourClick(target)) performAction(target.dataset.action,target.dataset.value);});
+  } else if(!event.target.closest('.search')) byId('hits').innerHTML='';
+});
+byId('workspace').addEventListener('click',()=>act('view','workspace'));
+document.addEventListener('change',event=>{
+  if(['source','species','type'].includes(event.target.id)){
+    state[event.target.id]=event.target.value;state.edge='';render();
+  }
+});
+byId('search').addEventListener('input',event=>{
+  const query=event.target.value.trim().toLowerCase();
+  const hits=query?scenes.flatMap(scene=>scene.nodes.filter(n=>[n.label,n.id,n.sku,n.detail].join(' ').toLowerCase().includes(query)).map(n=>button('search',scene.id+'|'+n.id,[n.label,n.sku||n.detail,n.id.startsWith('T')?n.id:''].filter(Boolean).join(' · ')))).slice(0,10):[];
+  const pilotHits=query?pilotSearch(query,'').slice(0,5).map(node=>pilotButton(node,'试点 · '+pilotKind[node.kind]+' · '+node.name)):[];
+  byId('hits').innerHTML=query?([...hits,...pilotHits].join('')||'<p>无匹配项</p>'):'';
+});
+byId('search').addEventListener('keydown',event=>{
+  if(event.key==='Escape')byId('hits').innerHTML='';
+  if(event.key==='Enter')byId('hits').querySelector('button')?.click();
+});
+document.addEventListener('keydown',event=>{
+  if(event.altKey&&event.key==='ArrowLeft'&&pageHistory.length){event.preventDefault();restorePage();}
+});
+window.addEventListener('resize',()=>chart?.resize());
+render();

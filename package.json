@@ -1,0 +1,16 @@
+{
+  "name": "scientific-explorer-release",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "electron demos/scientific-explorer",
+    "test": "node tools/release-smoke.cjs"
+  },
+  "dependencies": {
+    "echarts": "6.1.0"
+  },
+  "devDependencies": {
+    "electron": "45.3.3",
+    "playwright-core": "1.65.2"
+  }
+}
