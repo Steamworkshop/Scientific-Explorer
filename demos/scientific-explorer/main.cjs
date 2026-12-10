@@ -3,6 +3,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { pathToFileURL } = require('node:url');
 const structureFiles=new Map([['lapatinib','lapatinib-208908.sdf'],['egfr','1xkk.cif']]);
+const expandedCatalog=app.commandLine.hasSwitch('explorer-variant');
 
 const viewerScheme='receptor-3d';
 const viewerAssets=new Map([
@@ -15,7 +16,7 @@ const viewerAssets=new Map([
 protocol.registerSchemesAsPrivileged([{scheme:viewerScheme,privileges:{standard:true,secure:true}}]);
 
 if (!app.commandLine.hasSwitch('user-data-dir')) {
-  app.setPath('userData', path.join(app.getPath('appData'), 'Scientific-Explorer-Release'));
+  app.setPath('userData', path.join(app.getPath('appData'), expandedCatalog?'Scientific-Explorer-Release-Variant':'Scientific-Explorer-Release'));
 }
 app.whenReady().then(() => {
   protocol.handle(viewerScheme,request=>{
@@ -36,13 +37,15 @@ app.whenReady().then(() => {
     return { action: 'deny' };
   });
   const entry=path.join(__dirname,'index.html');
+  const entryUrl=pathToFileURL(entry);
+  if(expandedCatalog) entryUrl.searchParams.set('catalog','variant');
   ipcMain.handle('receptor:read-structure',(event,id)=>{
     const file=structureFiles.get(id);
     if(!file||event.sender!==window.webContents||event.senderFrame!==window.webContents.mainFrame
-      ||event.senderFrame.url!==pathToFileURL(entry).href) throw Error('Invalid structure request');
+      ||event.senderFrame.url!==entryUrl.href) throw Error('Invalid structure request');
     return fs.readFile(path.join(__dirname,'structures-3d',file),'utf8');
   });
   window.on('closed',()=>ipcMain.removeHandler('receptor:read-structure'));
-  window.loadFile(entry);
+  window.loadURL(entryUrl.href);
 });
 app.on('window-all-closed', () => app.quit());

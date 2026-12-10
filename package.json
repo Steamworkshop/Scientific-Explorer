@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "start": "electron demos/scientific-explorer",
-    "test": "node tools/release-smoke.cjs"
+    "test": "node tools/release-smoke.cjs",
+    "start:variant": "electron demos/scientific-explorer --explorer-variant"
   },
   "dependencies": {
     "echarts": "6.1.0"

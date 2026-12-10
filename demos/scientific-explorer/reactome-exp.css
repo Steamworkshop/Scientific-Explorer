@@ -1,0 +1,47 @@
+.reactome-panel{--rx-fill:#f8fafb;--rx-ink:var(--ink);--rx-line:var(--line);--rx-accent:var(--bench-signal,#2b4dae);--rx-outline:#718493}
+.reactome-panel .reactome-paths,.reactome-panel .reactome-tools{margin-block:10px}
+.reactome-panel .reactome-hierarchy,.reactome-panel .reactome-candidates{margin:0 0 9px}
+.reactome-split{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(235px,1fr);gap:16px;align-items:start}
+.reactome-frame{height:clamp(390px,57vh,630px);overflow:hidden;border:1px solid var(--rx-line);background:var(--rx-fill)}
+.reactome-svg{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.reactome-svg.is-panning{cursor:grabbing}
+.reactome-node,.reactome-event{cursor:pointer;outline:none}
+.reactome-node rect,.reactome-node ellipse{fill:var(--rx-fill);stroke:var(--rx-outline);stroke-width:1.8}
+.reactome-node.reactome-complex rect,.reactome-node.reactome-complexdrug rect{fill:#ebf4ec;stroke:#567664;stroke-width:2.6}
+.reactome-node.reactome-entityset rect,.reactome-node.reactome-entitysetdrug rect{stroke-dasharray:4 2}
+.reactome-node.reactome-encapsulatednode rect{fill:#ebf2f8}
+.reactome-node text{fill:var(--rx-ink);font:600 11px "Segoe UI",sans-serif;pointer-events:none}
+.reactome-note,.reactome-compartment text{font:600 15px "Segoe UI",sans-serif;fill:var(--muted);pointer-events:none}
+.reactome-compartment rect{fill:#e8edf150;stroke:var(--rx-outline);stroke-width:2;stroke-dasharray:9 5}
+.reactome-wire,.reactome-event path{fill:none;stroke:var(--rx-outline);stroke-width:1.7;pointer-events:none}
+.reactome-arrow{fill:var(--rx-outline)}
+.reactome-catalyst,.reactome-activator,.reactome-inhibitor{stroke-dasharray:3 2}
+.reactome-event rect,.reactome-event circle{fill:var(--rx-fill);stroke:var(--rx-outline);stroke-width:2}
+.reactome-event .reactome-hit{fill:transparent;stroke:none}
+.reactome-node:is(.is-related,.is-selected,:focus-visible,:hover)>:is(rect,ellipse),.reactome-event:is(.is-related,.is-selected,:focus-visible,:hover)>:is(rect:not(.reactome-hit),circle){stroke:#125f72;stroke-width:3.5}
+.reactome-node.is-selected>:is(rect,ellipse),.reactome-event.is-selected>:is(rect:not(.reactome-hit),circle){fill:#d0ecf0}
+.reactome-wire.is-selected{stroke:#125f72;stroke-width:3.5}
+.reactome-wire.is-selected .reactome-arrow{fill:#125f72}
+.reactome-overlay-mark{fill:var(--rx-accent);stroke:#293124;stroke-width:1.5;pointer-events:none}
+.reactome-overview .reactome-node:not(.is-selected):not(.is-related) text{display:none}
+.reactome-overview :is(.reactome-node,.reactome-event) :is(rect,ellipse,circle){vector-effect:non-scaling-stroke}
+.reactome-inspector{border:1px solid var(--rx-line);padding:14px;max-height:630px;overflow:auto;overflow-wrap:anywhere}
+.reactome-inspector .chips button{white-space:normal;text-align:left}
+.reactome-inspector h4{margin:13px 0 5px}
+.reactome-target+.reactome-target{border-top:1px solid var(--rx-line);margin-top:12px}
+.reactome-product{border-block-start:1px solid var(--rx-line);padding:4px 0}
+.reactome-legend,.reactome-count{font-size:12px;margin:9px 0}
+:root:is([data-appearance="ice"],[data-appearance="yellow"]) .reactome-panel{--rx-fill:#f3f4ed;--rx-outline:#586862}
+:root:is([data-appearance="ice"],[data-appearance="yellow"],[data-appearance="coral"]) .reactome-node.is-selected>:is(rect,ellipse),
+:root:is([data-appearance="ice"],[data-appearance="yellow"],[data-appearance="coral"]) .reactome-event.is-selected>:is(rect:not(.reactome-hit),circle){fill:var(--rx-accent)}
+@media(max-width:900px){.reactome-split{grid-template-columns:1fr}.reactome-inspector{max-height:none}}
+.reactome-product-search{display:flex;gap:7px;align-items:center;margin:8px 0;flex-wrap:wrap;font-size:12px}
+.reactome-product-search input{min-width:120px;max-width:100%;padding:4px 7px;border:1px solid var(--rx-line);background:var(--rx-fill)}
+.reactome-wire .reactome-arrow.is-open{fill:var(--rx-fill)}
+.reactome-compartment-control{margin:0 0 8px}
+.reactome-event.tour-highlight,.reactome-event.tour-highlight:focus-visible{
+  outline:none!important;box-shadow:none;
+}
+.reactome-event.tour-highlight > .reactome-hit{
+  fill:#ffb75530;stroke:#bb5a00;stroke-width:3;vector-effect:non-scaling-stroke;
+}

@@ -5,21 +5,58 @@ let connected=false;
 window.addEventListener('message',event=>{
   if(connected||event.source!==window.parent||event.data?.type!=='receptor-structure') return;
   const port=event.ports[0];
-  const {id,coordinates}=event.data;
+  const {id,coordinates,matchPlate,sequenceMode}=event.data;
   if(!port||!['lapatinib','egfr'].includes(id)||typeof coordinates!=='string'||coordinates.length>500000) return;
   connected=true;
   port.onmessage=message=>{
     if(!viewer) return;
     if(message.data==='focus'&&ligand){
-      viewer.plugin.managers.camera.focusLoci(ligand,{durationMs:250});
+      viewer.plugin.managers.camera.focusLoci(ligand,{durationMs:matchMedia('(prefers-reduced-motion: reduce)').matches?0:250});
       port.postMessage({type:'focused'});
     }
     if(id==='egfr'&&['cartoon','gaussian-surface'].includes(message.data)){
       showProteinRepresentation(message.data,port);
     }
+    if(id==='egfr'&&sequenceMode===true&&message.data?.type==='sequence-focus'){
+      focusProteinSequence(message.data.ids,port,message.data.keepCamera!==true);
+    }
+    if(message.data?.type==='appearance'){
+      const palettes={
+        classic:{backgroundColor:0xffffff,selectColor:0x6e9deb},
+        ice:{backgroundColor:0xf1f6f8,selectColor:0x67d7f6},
+        yellow:{backgroundColor:0xf8f7ef,selectColor:0xffdf33},
+        coral:{backgroundColor:0xfff5f5,selectColor:0xdf4850}
+      };
+      const canvas=viewer.plugin.canvas3d, palette=palettes[message.data.theme];
+      if(canvas&&palette&&Object.hasOwn(palettes,message.data.theme)) {
+        canvas.setProps({renderer:{...canvas.props.renderer,...palette}});
+      }
+    }
   };
-  loadStructure(id,coordinates,port);
+  loadStructure(id,coordinates,port,matchPlate===true,sequenceMode===true);
 });
+
+function focusProteinSequence(ids,port,moveCamera){
+  if(!Array.isArray(ids)||ids.length>352||ids.some(n=>!Number.isInteger(n)||n<25||n>352)) return;
+  const plugin=viewer.plugin;
+  const structure=plugin.managers.structure.hierarchy.current.structures[0]?.cell.obj?.data;
+  if(!structure) return;
+  if(!ids.length){
+    plugin.managers.interactivity.lociSelects.deselectAll();
+    return;
+  }
+  const {StructureElement,StructureProperties}=window.molstar.lib.structure;
+  const loci=StructureElement.Loci.fromSchema(structure,{
+    prefix:{label_asym_id:'A'},items:{label_seq_id:ids}
+  });
+  const count=new Set();
+  StructureElement.Loci.forEachLocation(loci,location=>count.add(StructureProperties.residue.label_seq_id(location)));
+  plugin.managers.interactivity.lociSelects.selectOnly({loci},false);
+  if(moveCamera){
+    if(count.size) plugin.managers.camera.focusLoci(loci,{durationMs:matchMedia('(prefers-reduced-motion: reduce)').matches?0:300});
+    port.postMessage({type:'sequence-highlight',count:count.size});
+  }
+}
 
 function proteinComponent(plugin){
   return plugin.managers.structure.hierarchy.current.structures[0]?.components.find(component=>
@@ -55,7 +92,7 @@ async function showProteinRepresentation(type,port){
   }
 }
 
-async function loadStructure(id,coordinates,port){
+async function loadStructure(id,coordinates,port,matchPlate,sequenceMode){
   try{
     const library=window.molstar;
     if(!library?.Viewer) throw new Error('Mol* unavailable');
@@ -82,6 +119,27 @@ async function loadStructure(id,coordinates,port){
       const {Loci}=library.lib.structure.StructureElement;
       const selection=Loci.fromSchema(structure,{label_comp_id:'FMM',label_asym_id:'D'});
       if(!Loci.isEmpty(selection)) ligand=selection;
+      if(sequenceMode){
+        const {StructureElement,StructureProperties}=library.lib.structure;
+        viewer.plugin.behaviors.interaction.click.subscribe(({current})=>{
+          const loci=current?.loci;
+          if(!StructureElement.Loci.is(loci)) return;
+          const location=StructureElement.Loci.getFirstLocation(loci);
+          if(!location||StructureProperties.chain.label_asym_id(location)!=='A') return;
+          port.postMessage({type:'sequence-picked',label:StructureProperties.residue.label_seq_id(location)});
+        });
+      }
+      if(matchPlate){
+        // Centre and axes from the 1XKK atom projection used to draw the preview.
+        const target=[19.22778,42.61909,36.77308];
+        const up=[0.472870,0.681407,-0.558640];
+        const normal=[0.599340,-0.713481,-0.362955];
+        const snapshot=canvas.camera.getSnapshot();
+        const distance=canvas.camera.getTargetDistance(snapshot.radius);
+        const position=target.map((coordinate,index)=>coordinate+normal[index]*distance);
+        canvas.camera.setState({...snapshot,position,target,up},0);
+        canvas.tick(performance.now(),{isSynchronous:true,updateControls:true});
+      }
     }
     const canShowProtein=complex&&Boolean(proteinRepresentation(proteinComponent(viewer.plugin),'cartoon'));
     port.postMessage({type:'loaded',canFocus:Boolean(ligand),canShowProtein});

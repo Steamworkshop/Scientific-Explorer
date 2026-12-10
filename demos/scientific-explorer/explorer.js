@@ -3,17 +3,25 @@ const html = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&am
 const link = (url, name = '查看来源 ↗') => url ? '<a target="_blank" rel="noopener noreferrer" href="'+html(url)+'">'+html(name)+'</a>' : '';
 const colors = {protein:'#365bc2',product:'#087f70',pathway:'#7770c1',go:'#9d691b',complex:'#ba556a',family:'#ba556a',context:'#647488'};
 const typeName = {protein:'蛋白 / 受体',product:'商品',pathway:'通路',go:'GO 功能',complex:'复合物',family:'家族',context:'研究背景'};
-const views = [['pilot','试点目录'],['products','商品'],['network','网络'],['discover','功能发现'],['pathway','通路'],['compare','比较'],['context','研究背景'],['audit','来源与范围']];
-const state = {scene:scenes[0], view:'network', focus:scenes[0].focus, level:2, hops:1, source:'', species:'', type:'', edge:'', history:[], discover:'', saved:[]};
+const views = [['pilot','试点目录'],['products','商品'],['network','网络'],['families','蛋白家族'],['discover','功能发现'],['pathway','通路'],['reactome','Reactome'],['sequence','蛋白序列'],['analytical','分析曲线'],['matrix','连接矩阵'],['compare','比较'],['context','研究背景'],['audit','来源与范围'],['visual-lab','可视实验室']];
+const viewGlyphs={products:'product',network:'network',families:'receptor',pathway:'pathway',reactome:'reaction',
+  sequence:'structure',analytical:'assay',matrix:'matrix',audit:'database'};
+const state = {scene:scenes[0], view:'network', focus:scenes[0].focus, level:2, hops:1, source:'', species:'', type:'', edge:'', history:[], discover:'', familyNode:'', saved:[]};
+Object.assign(state,{expPath:'',expEntity:'',expAccession:'',expOverlay:true,expSequence:null,
+  expAssayKind:'parameter',expAssayScale:'log',expMatrixMode:'products',expMatrixSort:'degree',
+  expMatrixQuery:'',expMatrixCell:'',expMatrixPage:0,expMatrixRowPage:0,expMotion:'research'});
+state.networkExplosion=networkExplosionDefaults;
 const stored = localStorage.getItem('scientific-explorer:list');
 try { state.saved = (JSON.parse(stored) || []).filter(item=>scenes.some(scene=>scene.id===item.scene && scene.nodes.some(node=>node.id===item.id))); } catch {}
-let chart, zoom = 1, highlight = [];
+let chart, networkKey, networkStyleKey, zoom = 1, highlight = [];
+const networkReducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const find = id => state.scene.nodes.find(node=>node.id===id);
 const findIn = (scene,id) => scene.nodes.find(node=>node.id===id);
 const speciesMatches = node => !state.species || !node.species || node.species.split(' / ').includes(state.species);
 const isSaved = id => state.saved.some(item=>item.scene===state.scene.id && item.id===id);
 const button = (action, value, label, opts={}) =>
-  '<button data-action="'+action+'" data-value="'+html(value)+'"'+(opts.active?' class="active" aria-pressed="true"':'')+'>'+html(label)+'</button>';
+  '<button data-action="'+action+'" data-value="'+html(value)+'"'+(opts.active?' class="active" aria-pressed="true"':'')+'>'+
+  (opts.glyph?expansionGlyph(opts.glyph):'')+html(label)+'</button>';
 function chooseScene(id) {
   state.scene = scenes.find(scene=>scene.id===id);
   Object.assign(state,{focus:state.scene.focus, level:2,hops:1,edge:'',history:[],discover:'',species:'',type:''});
@@ -65,17 +73,56 @@ function evidenceList(list) {
 }
 function render() {
   releaseMoleculeViewer();
-  chart?.dispose();
-  chart=null;
+  disposeAnalyticalExpansion();
+  if(typeof disposeReactomeExpansion==='function') disposeReactomeExpansion();
+  familyChart?.dispose();
+  familyChart=null;
+  const nextNetworkKey=state.view==='network'
+    ? JSON.stringify([state.scene.id,state.focus,state.level<2?state.level:2,state.hops,state.source,state.species])
+    : null;
+  const preserveGraph=chart && nextNetworkKey===networkKey;
+  const previousGraph=preserveGraph?chart.getDom():null;
+  const previousList=state.view==='network'?document.querySelector('.graph-list'):null;
+  const listWasOpen=previousList?.open;
+  const activeListButton=previousList?.contains(document.activeElement)?document.activeElement.dataset:null;
+  if(!preserveGraph){
+    chart?.dispose();
+    chart=null;
+    networkStyleKey=null;
+  }
+  networkKey=nextNetworkKey;
   const s = state.scene, current=find(state.focus);
-  byId('hero').hidden=['product','pilot'].includes(state.view);
+  byId('hero').hidden=['product','pilot','families','reactome','sequence','analytical','matrix','visual-lab'].includes(state.view);
   byId('workspace').textContent='研究清单 · '+state.saved.length;
-  byId('scenes').innerHTML=scenes.map((scene,index)=>'<section class="route '+(scene===s?'chosen':'')+'"><small>0'+(index+1)+' / '+html(scene.theme)+'</small>'+button('scene',scene.id,scene.title,{active:scene===s})+'</section>').join('');
+  byId('scenes').innerHTML=scenes.map((scene,index)=>{
+    const active=state.view!=='families'&&scene===s;
+    return '<section class="route '+(active?'chosen':'')+'"><small>0'+(index+1)+' / '+html(scene.theme)+'</small>'+button('scene',scene.id,scene.title,{active})+'</section>';
+  }).join('');
   byId('hero').innerHTML='<div class="hero-copy"><p class="eyebrow">'+html(s.theme)+' / '+html(s.module)+'</p><h1>'+html(s.title)+'</h1><p>'+html(s.question)+'</p></div><div class="hero-stats"><div><b>'+s.nodes.filter(n=>n.type==='product').length+'</b><span>样本商品</span></div><div><b>'+s.nodes.length+'</b><span>实体</span></div><div><b>'+s.edges.length+'</b><span>可追溯关系</span></div></div>';
-  byId('tabs').innerHTML=views.map(([id,label])=>button('view',id,label,{active:state.view===id||(id==='products'&&state.view==='product')})).join('');
-  const layouts={pilot:renderPilot,product:renderProduct,products:renderProducts,network:renderNetwork,discover:renderDiscover,pathway:renderPathway,compare:renderCompare,context:renderContext,audit:renderAudit,workspace:renderWorkspace};
-  byId('body').innerHTML=layouts[state.view](current);
-  if (state.view==='network') drawNetwork();
+  byId('tabs').innerHTML=views.map(([id,label])=>button('view',id,label,{glyph:viewGlyphs[id],active:state.view===id||(id==='products'&&state.view==='product')})).join('');
+  const layouts={pilot:renderPilot,families:renderFamilies,product:renderProduct,products:renderProducts,network:renderNetwork,discover:renderDiscover,pathway:renderPathway,compare:renderCompare,context:renderContext,audit:renderAudit,workspace:renderWorkspace,
+    analytical:renderAnalyticalExpansion,matrix:renderMatrixExpansion,'visual-lab':renderVisualLab,
+    reactome:()=>typeof renderReactomeExpansion==='function'?renderReactomeExpansion():'',sequence:()=>typeof renderSequenceExpansion==='function'?renderSequenceExpansion():''};
+  const body=byId('body');
+  body.innerHTML=layouts[state.view](current);
+  if(previousGraph) byId('graph').replaceWith(previousGraph);
+  if(listWasOpen){
+    const list=body.querySelector('.graph-list');
+    if(list){
+      list.open=true;
+      if(activeListButton){
+        const target=[...list.querySelectorAll('[data-action]')].find(element=>
+          element.dataset.action===activeListButton.action&&element.dataset.value===activeListButton.value);
+        (target||list.querySelector('summary'))?.focus({preventScroll:true});
+      }
+    }
+  }
+  explorerAppearance.view(body,[state.scene.id,state.view,state.view==='pilot'?pilot.id:state.focus].join('|'));
+  if(state.view==='pilot'&&!pilot.id) explorerAppearance.rows(byId('pilot-results'),'.pilot-hit');
+  if(state.view==='network') preserveGraph?updateNetworkStyle():drawNetwork();
+  if(state.view==='families') mountFamilyChart();
+  if(state.view==='analytical') mountAnalyticalExpansion();
+  if(state.view==='reactome'&&typeof mountReactomeExpansion==='function') mountReactomeExpansion();
   updatePageBack();
   renderTour();
 }
@@ -87,57 +134,163 @@ function filters(showType=false) {
 }
 function renderNetwork(node) {
   const {nodes,edges: visibleEdges}=project();
+  node=nodes.find(item=>item.id===state.networkExplosion.entity)||node;
+  const matrixTarget=findExpansionPilotTarget(node);
+  const diagram=reactomeGraphPathways.get(node.detail);
   const selected=visibleEdges.find(edge=>edge.id===state.edge);
   const selectedProduct=selected?[find(selected.from),find(selected.to)].find(item=>item.type==='product'):null;
   const nearby=edges().filter(edge=>[edge.from,edge.to].includes(node.id));
   const candidates=productsFrom(node.id,state.hops).filter(([product])=>product.id!==node.id);
-  const legend=Object.keys(colors).filter(type=>state.scene.nodes.some(n=>n.type===type)).map(type=>'<span><i class="key '+type+'"></i>'+typeName[type]+'</span>').join('');
+  const legend=Object.keys(colors).filter(type=>nodes.some(n=>n.type===type)).map(type=>'<span><i class="key '+type+'"></i>'+
+    (['protein','pathway','complex','product'].includes(type)?expansionGlyph(type):'')+typeName[type]+'</span>').join('');
   const levels=['总览','模块','实体','证据'].map((label,index)=>button('level',index,'L'+index+' '+label,{active:index===state.level})).join('');
-  return '<div class="grid"><section class="panel network"><div class="panel-head"><div><h2>关系网络</h2><p>'+ (state.level<2?'按研究领域与模块下钻': nodes.length+' 个实体 · '+visibleEdges.length+' 条可见关系')+'</p></div><div class="levels">'+levels+'</div></div>'+
-    '<div class="controls">'+filters()+'<div class="levels">'+button('hop',1,'1 跳',{active:state.hops===1})+button('hop',2,'2 跳',{active:state.hops===2})+button('back','','返回')+button('center','','回到中心')+'</div></div>'+
-    '<div id="graph" aria-label="可交互关系图"></div>'+
-    '<div class="legend">'+legend+'<span>实线 项目</span><span>虚线 外部</span><span>点线 语义锚点</span></div>'+
-    '<details class="graph-list"><summary>用列表浏览实体与关系</summary><div class="chips">'+nodes.map(n=>button('focus',n.id,n.label)).join('')+'</div>'+evidenceList(visibleEdges)+'</details></section>'+
+  const aggregate=state.level<2;
+  const count=state.level===0?scenes.length:1;
+  const summary=aggregate?count+(state.level===0?' 个研究领域':' 个研究模块'):nodes.length+' 个实体 · '+visibleEdges.length+' 条可见关系';
+  return '<div class="grid"><section class="panel network"><div class="panel-head"><div><h2>关系网络</h2><p>'+summary+'</p></div><div class="levels" role="group" aria-label="图谱层级">'+levels+'</div></div>'+
+    '<div class="controls">'+filters()+'<div class="levels" role="group" aria-label="图谱导航">'+button('hop',1,'1 跳',{active:state.hops===1})+button('hop',2,'2 跳',{active:state.hops===2})+button('back','','返回').replace('<button ','<button '+(state.history.length?'':'disabled ')+'title="返回上一个聚焦实体" ')+button('center','','回到中心')+'</div></div>'+
+    (aggregate?'':renderNetworkExplosion(nodes,visibleEdges))+
+    '<div class="network-viewport"><div id="graph" role="img" aria-label="关系图。可用下方列表访问实体和证据" aria-describedby="graph-instruction"></div>'+
+    '<svg class="network-planes" aria-hidden="true"></svg>'+
+    '<div class="graph-guide"><span class="graph-current">'+(selected?'证据 · '+html(selected.label):aggregate?'': '焦点 · '+html(node.label))+'</span><span id="graph-instruction">'+(aggregate?'点选领域或模块下钻':'点实体切换焦点 · 点连线查看证据 · 滚轮缩放')+'</span></div></div>'+
+    (!aggregate?'<div class="legend" aria-label="图例"><div>'+legend+'</div><div><span><i class="graph-line"></i>项目</span><span><i class="graph-line external"></i>外部</span><span><i class="graph-line semantic"></i>语义锚点</span></div></div>':'')+
+    '<details class="graph-list"><summary>用列表浏览实体与关系</summary><div class="chips">'+nodes.map(n=>button('focus',n.id,n.label,{active:n.id===state.focus})).join('')+'</div>'+evidenceList(visibleEdges)+'</details></section>'+
     '<aside class="panel inspector"><p class="eyebrow">'+(selected?'关系详情':typeName[node.type])+'</p><h2>'+html(selected ? selected.label : node.label)+'</h2>'+
     (selected?(selectedProduct?productButton(selectedProduct):'')+evidenceList([selected]):'<p class="identity">'+html([node.sku,node.detail,node.species].filter(Boolean).join(' · '))+'</p><p>'+html(node.note)+'</p>'+nodeOrigin(node)+(node.type==='product'?button('product',node.id,'商品详情'):link(node.url,'标准记录 ↗'))+
-    '<div class="inspector-actions">'+button('view','discover','按功能找商品')+button('save',node.id,isSaved(node.id)?'移出研究清单':'加入研究清单')+'</div><h3>'+ (state.level===3?'证据记录':'关联证据')+'</h3>'+evidenceList(nearby.slice(0,state.level===3?nearby.length:3))+(candidates.length?'<h3>关联商品</h3><div class="chips">'+candidates.map(([product])=>button('product',product.id,product.label)).join('')+'</div>':''))+'</aside></div>'+(node.id==='egfr'?renderMoleculePanel('receptor'):'');
+    '<div class="inspector-actions">'+button('view','discover','按功能找商品')+button('save',node.id,isSaved(node.id)?'移出研究清单':'加入研究清单')+
+    (matrixTarget?button('exp-target-matrix',matrixTarget.id,'查看连接矩阵',{glyph:'matrix'}):'')+
+    (diagram?button('reactome-resume',diagram.id,'打开 Reactome 反应图',{glyph:'reaction'}):'')+
+    '</div>'+
+    (diagram&&nearby.length?'<h3>参与蛋白</h3><div class="chips">'+nearby.filter(edge=>edge.to===node.id&&edge.label==='参与通路')
+      .map(edge=>button('focus',edge.from,'查看 '+find(edge.from).label+' 的关系',{glyph:'protein'})).join('')+'</div>':'')+
+    '<h3>'+ (state.level===3?'证据记录':'关联证据')+'</h3>'+evidenceList(nearby.slice(0,state.level===3?nearby.length:3))+(candidates.length?'<h3>关联商品</h3><div class="chips">'+candidates.map(([product])=>button('product',product.id,product.label)).join('')+'</div>':''))+'</aside></div>'+(node.id==='egfr'?renderMoleculePanel('receptor'):'');
 }
-function drawNetwork() {
-  const container=byId('graph');
-  chart=echarts.init(container);
-  zoom=1;
+function updateNetworkStyle() {
+  const {amount,angle,...explosion}=state.networkExplosion;
+  const session=networkExplosionSession(chart);
+  const styleKey=JSON.stringify([document.documentElement.dataset.appearance,state.edge,highlight,networkReducedMotion.matches,
+    Boolean(session),explosion]);
+  syncNetworkExplosion();
+  if(!chart||styleKey===networkStyleKey) return;
+  networkStyleKey=styleKey;
+  const style=getComputedStyle(chart.getDom());
+  const color=(name,fallback)=>style.getPropertyValue('--graph-'+name).trim()||fallback;
+  const ink=color('ink','#152745');
+  const paper=color('canvas','#f7faff');
+  const signal=color('signal','#dbe8ff');
+  const selection=color('selection','#254c9c');
+  const edgeColor=color('edge','#637693');
+  const width=chart.getWidth();
+  const height=chart.getHeight();
+  const labelWidth=Math.min(144,Math.max(78,Math.floor(width/5)));
   const {nodes,edges:local}=project();
-  const graphFocus=state.focus;
   const aggregate=state.level<2;
-  const emphasized=id=>highlight.includes(id)||state.edge===id;
+  const visual=networkExplosionVisual(nodes,local);
+  const emphasized=edge=>highlight.includes(edge.id)||state.edge===edge.id||visual.traceEdge(edge);
+  const endpoints=new Set(local.filter(emphasized).flatMap(edge=>[edge.from,edge.to]));
+  const neighbors=nodes.filter(node=>node.id!==state.focus);
+  const order=new Map(neighbors.map((node,index)=>[node.id,index]));
   const graphNodes=aggregate
-    ? (state.level===0?scenes:[state.scene]).map((scene,index)=>({id:scene.id,name:(state.level===0?scene.theme:scene.module)+'\n'+scene.nodes.filter(node=>node.type==='product').length+' 件样本商品',symbol:'roundRect',symbolSize:[150,58],x:index*180,y:100,itemStyle:{color:'#e0e9ff',borderColor:colors.protein,borderWidth:2},label:{position:'inside'}}))
-    : nodes.map((node,index)=>({id:node.id,name:node.label,symbol:node.type==='product'?'roundRect':node.type==='complex'?'diamond':'circle',
-      x:node.id===graphFocus?340:340+210*Math.cos(index*2.4),y:node.id===graphFocus?190:190+130*Math.sin(index*2.4),
-      symbolSize:node.id===graphFocus?42:26,itemStyle:{color:colors[node.type],borderColor:'#fff',borderWidth:2},
-      label:{position:'bottom',fontWeight:node.id===graphFocus?700:500,width:150,overflow:'truncate'}}));
-  chart.setOption({animation:false,tooltip:{show:false},series:[{type:'graph',layout:aggregate?'none':'force',roam:true,draggable:!aggregate,
-    zoom:aggregate?1:0.79,scaleLimit:{min:0.55,max:3.6},force:{repulsion:state.hops===2?320:470,gravity:0.13,edgeLength:[83,145]},
-    emphasis:{focus:'adjacency',lineStyle:{width:4}},label:{show:true,color:'#182a48',fontSize:12,backgroundColor:'rgba(247,250,254,.93)',padding:[3,5],borderRadius:4},
-    data:graphNodes,links:aggregate?[]:local.map(edge=>({id:edge.id,source:edge.from,target:edge.to,name:edge.label,
-      lineStyle:{color:emphasized(edge.id)?'#e17828':'#788ba8',type:edge.label==='Semantic Binding Anchor'?'dotted':edge.source==='项目'?'solid':'dashed',curveness:0.08,width:emphasized(edge.id)?4:1.7,opacity:0.8}}))}]});
+    ? (state.level===0?scenes:[state.scene]).map((scene,index)=>({
+      id:scene.id,name:(state.level===0?scene.theme:scene.module)+'\n'+scene.nodes.filter(node=>node.type==='product').length+' 件样本商品',
+      symbol:'roundRect',symbolSize:[Math.min(156,Math.max(92,width/4.5)),56],
+      x:index%2*190,y:Math.floor(index/2)*90,
+      itemStyle:{color:paper,borderColor:edgeColor,borderWidth:2},
+      label:{position:'inside',backgroundColor:'transparent',fontWeight:650},
+      emphasis:{itemStyle:{color:signal,borderColor:selection}}
+    }))
+    : nodes.map(node=>{
+      const focused=node.id===visual.selected;
+      const endpoint=endpoints.has(node.id);
+      const angle=2*Math.PI*(order.get(node.id)??0)/Math.max(neighbors.length,1)-Math.PI/2;
+      const horizontal=Math.cos(angle);
+      const vertical=Math.sin(angle);
+      const position=focused?'bottom':horizontal>0.65?'right':horizontal<-0.65?'left':vertical<0?'top':'bottom';
+      const longLabel=node.label.replace(/[^\x00-\x7f]/g,'XX').length>Math.floor(labelWidth/7);
+      return {
+        id:node.id,name:node.label,
+        x:focused?0:width*0.38*horizontal,y:focused?0:height*0.35*vertical,
+        fixed:node.id===state.focus,draggable:!session&&!visual.hidden(node.id),
+        symbol:node.type==='product'?'roundRect':node.type==='complex'?'diamond':'circle',
+        symbolSize:focused?37:endpoint?24:20,
+        itemStyle:{color:focused?signal:color(node.type,colors[node.type]),
+          borderColor:focused||endpoint?selection:paper,borderWidth:focused?3:endpoint?2:1.5,opacity:visual.nodeOpacity(node.id)},
+        label:{position,distance:5,width:longLabel?labelWidth:null,overflow:'truncate',
+          show:!visual.hidden(node.id),backgroundColor:focused?signal:paper,fontWeight:focused||endpoint?700:500,
+          opacity:visual.nodeOpacity(node.id)},
+        emphasis:{disabled:visual.hidden(node.id),itemStyle:{borderColor:selection,borderWidth:3},label:{width:null,overflow:'none',backgroundColor:signal}}
+      };
+    });
+  const connected=new Set();
+  const links=aggregate?[]:local.map(edge=>{
+    const pair=JSON.stringify([edge.from,edge.to].sort());
+    const parallel=connected.has(pair);
+    connected.add(pair);
+    return {
+      id:edge.id,source:edge.from,target:edge.to,name:edge.label,ignoreForceLayout:parallel,
+      value:Number(edge.from!==state.focus&&edge.to!==state.focus),
+      lineStyle:{color:emphasized(edge)?selection:edgeColor,type:edge.label==='Semantic Binding Anchor'?'dotted':edge.source==='项目'?'solid':'dashed',
+        width:emphasized(edge)?3.5:1.5,opacity:emphasized(edge)&&visual.edgeOpacity(edge)>0?1:visual.edgeOpacity(edge)}
+    };
+  });
+  const expanded=state.hops>1;
+  const initialView=chart.getOption()?.series?.length?{}:{zoom:aggregate?1:expanded?0.75:0.78};
+  chart.setOption({animation:false,tooltip:{confine:true,trigger:'item',formatter:params=>html(params.name)},series:[{
+    ...initialView,type:'graph',layout:aggregate||session?'none':'force',roam:true,draggable:!aggregate&&!session,cursor:'pointer',
+    left:'12%',right:'12%',top:'17%',bottom:'15%',scaleLimit:{min:0.52,max:3.6},
+    force:{layoutAnimation:!networkReducedMotion.matches,repulsion:520,gravity:expanded?0.16:0.08,edgeLength:expanded?[70,144]:[112,142]},
+    autoCurveness:true,
+    emphasis:{focus:'adjacency',lineStyle:{width:4,opacity:1,color:selection}},
+    blur:{itemStyle:{opacity:0.46},lineStyle:{opacity:0.22},label:{opacity:0.5}},
+    label:{show:true,color:ink,fontSize:12,fontFamily:'Segoe UI, Microsoft YaHei UI, sans-serif',backgroundColor:paper,padding:[3,5],borderRadius:2},
+    labelLayout:{hideOverlap:true},data:graphNodes,links
+  }]});
+  if(session) paintNetworkExplosion(chart,session);
+}
+
+function drawNetwork() {
+  chart=echarts.init(byId('graph'));
+  zoom=1;
+  updateNetworkStyle();
+  const aggregate=state.level<2;
+  if(!aggregate&&state.networkExplosion.amount>0) applyNetworkExplosionLayout();
   chart.on('click',event=>{
-    if (event.dataType==='edge') return act('edge',event.data.id);
+    const {nodes,edges:links}=project();
+    const visual=networkExplosionVisual(nodes,links);
+    if (event.dataType==='edge') {
+      const edge=links.find(item=>item.id===event.data.id);
+      if(edge&&visual.edgeOpacity(edge)>0) act('edge',edge.id);
+      return;
+    }
     if (aggregate) trackPage(()=>{
       if(state.scene.id!==event.data.id) chooseScene(event.data.id);
       state.level=state.level===0?1:2;
       render();
     });
-    else act('focus',event.data.id);
+    else if(!visual.hidden(event.data.id)){
+      if(networkExplosionSession(chart)){
+        state.networkExplosion={...state.networkExplosion,entity:event.data.id};
+        state.edge='';
+        render();
+      } else {
+        state.networkExplosion={...state.networkExplosion,entity:''};
+        act('focus',event.data.id);
+      }
+    }
   });
   let pending;
   const currentChart=chart;
   chart.on('graphroam',event=>{
-    if (!event.zoom) return;
+    const session=networkExplosionSession(currentChart);
+    if(session){
+      paintNetworkPlanes(currentChart,session);
+      return;
+    }
+    if(!event.zoom) return;
     zoom*=event.zoom;
     clearTimeout(pending);
     pending=setTimeout(()=>{
-      if(chart!==currentChart) return;
+      if(chart!==currentChart||networkExplosionSession(currentChart)) return;
       const next=zoom>1.38?Math.min(3,state.level+1):zoom<0.78?Math.max(0,state.level-1):state.level;
       if(next!==state.level){state.level=next;state.edge='';render();}
     },135);
@@ -176,6 +329,7 @@ function renderDiscover() {
   return '<section class="panel padded"><div class="panel-head"><div><h2>从科研问题找商品</h2><p>按 GO、通路或家族找商品。路径箭头表示浏览顺序，关系类型与证据在卡片内展开。</p></div>'+filters(true)+'</div>'+
     '<div class="discovery">'+['go','pathway','family','complex'].filter(type=>entries.some(n=>n.type===type)).map(type=>'<div><b>'+typeName[type]+'</b><div class="chips">'+entries.filter(n=>n.type===type).map(n=>button('discover',n.id,n.label,{active:n===choice})).join('')+'</div></div>').join('')+'</div>'+
     (choice?'<div class="result-head"><h3>'+html(choice.label)+' · '+candidates.length+' 个候选</h3>'+link(choice.url,choice.detail+' ↗')+'</div>':'')+
+    (choice?.id==='angio'?'<div class="chips">'+button('pilot-open',evidenceRouteIds.go,'查看血管生成证据路线')+'</div>':'')+
     groupDiscovery(candidates)+
     (candidates.length?'':'<p class="muted">当前样本与筛选条件下没有商品路径。</p>')+'</section>';
 }
@@ -221,18 +375,21 @@ function demoProductLinks(node) {
 
 function renderPathway() {
   const s=state.scene;
+  const diagram=s===reactomeGraphScene?reactomeGraphPathways.get(reactomeDefaultPath):null;
   const cols=s.groups.map(([label,...ids])=>'<div class="compartment"><small>'+html(label)+'</small>'+
     ids.filter(id=>speciesMatches(find(id))).map(id=>button('focus',id,find(id).label)).join('')+'</div>');
   const overlap=s.id==='egfr'?'<section class="panel padded"><h2>两条通路的参与者</h2><p>仅统计演示所选参与者。'+badge('LLM 整理·样本交集','llm')+'</p><table><thead><tr><th>分支</th><th>分支受体</th><th>共享 · SHC1 / GRB2 / SOS1</th></tr></thead><tbody><tr><td>'+link(egfr,'EGFR–SHC1 ↗')+'</td><td>EGFR</td><td class="heat">● ● ●</td></tr><tr><td>'+link(erbb2,'ERBB2–SHC1 ↗')+'</td><td>ERBB2</td><td class="heat">● ● ●</td></tr></tbody></table></section>':'';
   return '<section class="panel padded"><div class="panel-head"><div><h2>'+html(s.mapTitle)+'</h2><p>'+ (s.id==='integrin'?'从家族到复合物的组成导航':'按反应阶段浏览选定参与者与来源')+'</p></div>'+filters()+'</div><div class="pathway-map">'+cols.join('<span class="map-arrow" aria-hidden="true">'+(s.id==='integrin'?'›':'→')+'</span>')+'</div>'+
     (s.id==='alk'?'<p>胞外 BMP9 / BMP10 与膜上 ACVRL1 结合。SMAD1 展示所选下游读出。</p>':'')+
-    '<div class="chips">'+s.nodes.filter(n=>n.type==='pathway').map(n=>link(n.url,n.detail+' ↗')).join(' ')+'</div>'+evidenceList(edges().filter(e=>/通路|配体结合|组成亚基|家族成员|异源/.test(e.label)))+'</section>'+overlap;
+    '<div class="chips">'+(diagram?button('reactome-open',diagram.id,'打开 Reactome 反应图',{glyph:'reaction'})+reactomeGraphButton(diagram):'')+
+    s.nodes.filter(n=>n.type==='pathway').map(n=>link(n.url,n.detail+' ↗')).join(' ')+'</div>'+evidenceList(edges().filter(e=>/通路|配体结合|组成亚基|家族成员|异源/.test(e.label)))+'</section>'+overlap;
 }
 function renderCompare() {
   const s=state.scene;
   const list=s.nodes.filter(n=>n.type==='product'&&speciesMatches(n)&&(!state.type||n.detail===state.type)&&edges().some(e=>e.from===n.id||e.to===n.id));
-  const assays = s.id==='egfr'?'<section class="panel padded"><h2>Lapatinib 活性矩阵</h2><p>人 ERBB 受体构建，细胞 split TEV 招募报告，SH2(GRB2) 适配器；IC₅₀（nM），Fig. 5。'+badge('公开来源·已查证','public')+' '+badge('LLM 整理·矩阵','llm')+' '+link(lab,'原论文 ↗')+'</p><div class="table-scroll"><table><thead><tr><th>商品 / 测定对象</th><th>EGFR</th><th>ERBB2/ERBB3</th><th>ERBB4</th></tr></thead><tbody><tr><td>Lapatinib</td><td class="heat light">= 305 nM</td><td class="heat strong">= 72 nM</td><td class="heat">= 166 nM</td></tr><tr><td>Erlotinib / Cetuximab</td><td colspan="3" class="missing">同一测定的记录未收录</td></tr></tbody></table></div></section>':'';
-  return '<section class="panel padded"><div class="panel-head"><div><h2>比较同场景商品</h2><p>通过身份、类型、关联对象和证据比较研究工具。</p></div>'+filters(true)+'</div><div class="table-scroll"><table><thead><tr><th>商品</th><th>类型 / 物种</th><th>关联对象与依据</th><th>清单</th></tr></thead><tbody>'+list.map(n=>'<tr><td>'+productButton(n)+'<div class="identity">'+html(n.sku||n.id)+'</div>'+link(n.url,'供应商资料 ↗')+'</td><td>'+html(n.detail)+'<br>'+html(n.species||'见测定')+'</td><td>'+edges().filter(e=>e.from===n.id).map(e=>'<div>'+html(find(e.to).label+' · '+e.label)+' '+link(e.url)+'</div>').join('')+'</td><td>'+button('save',n.id,isSaved(n.id)?'移出研究清单':'加入研究清单')+'</td></tr>').join('')+'</tbody></table></div></section>'+assays;
+  const assays = s.id==='egfr'?renderAnalyticalSummary():'';
+  return '<section class="panel padded"><div class="panel-head"><div><h2>比较同场景商品</h2><p>通过身份、类型、关联对象和证据比较研究工具。</p></div>'+filters(true)+'</div><div class="table-scroll"><table><thead><tr><th>商品</th><th>类型 / 物种</th><th>关联对象与依据</th><th>清单</th></tr></thead><tbody>'+list.map(n=>'<tr><td>'+productButton(n)+'<div class="identity">'+html(n.sku||n.id)+'</div>'+link(n.url,'供应商资料 ↗')+'</td><td>'+html(n.detail)+'<br>'+html(n.species||'见测定')+'</td><td>'+edges().filter(e=>e.from===n.id).map(e=>'<div>'+html(find(e.to).label+' · '+e.label)+' '+link(e.url)+'</div>').join('')+'</td><td>'+button('save',n.id,isSaved(n.id)?'移出研究清单':'加入研究清单')+'</td></tr>').join('')+'</tbody></table></div></section>'+
+    assays;
 }
 function renderContext() {
   const s=state.scene;
@@ -279,7 +436,6 @@ function pageSnapshot() {
   return {current:{...current,history:[...current.history]},pilot:{...pilot},presentation,
     highlight:[...highlight],scroll:window.scrollY,
     expanded:[...byId('body').querySelectorAll('details')].flatMap((element,index)=>element.open?[index]:[]),
-    candidate:byId('pilot-candidate-query')?.value,
     focus:document.activeElement?.dataset.action ? {
       action:document.activeElement.dataset.action,value:document.activeElement.dataset.value
     } : null};
@@ -288,7 +444,7 @@ function pageSnapshot() {
 function pageKey({current,pilot,presentation}) {
   const {view,scene,focus,discover,edge}=current;
   return JSON.stringify([view,scene.id,focus,discover,edge,view==='pilot'?pilot.id:'',
-    view==='pilot'?pilot.page:0,presentation?.tour.id,presentation?.index]);
+    view==='pilot'?pilot.page:0,view==='reactome'?current.expPath:null,presentation?.tour.id,presentation?.index]);
 }
 
 function updatePageBack() {
@@ -319,11 +475,6 @@ function restorePage() {
   render();
   const details=byId('body').querySelectorAll('details');
   for(const index of previous.expanded) if(details[index]) details[index].open=true;
-  const filter=byId('pilot-candidate-query');
-  if(filter&&previous.candidate!==undefined){
-    filter.value=previous.candidate;
-    filter.dispatchEvent(new Event('input',{bubbles:true}));
-  }
   window.scrollTo(0,previous.scroll);
   const target=previous.focus&&[...document.querySelectorAll('[data-action]')].find(element=>
     element.dataset.action===previous.focus.action&&element.dataset.value===previous.focus.value&&element.getClientRects().length
@@ -337,7 +488,32 @@ function act(action,value) {
 }
 
 function performAction(action,value) {
-  if(action==='scene'){chooseScene(value);if(['workspace','product','pilot'].includes(state.view))state.view='network';}
+  if(action.startsWith('reactome-')&&typeof handleReactomeExpansion==='function') return handleReactomeExpansion(action,value);
+  if(action==='exp-reactome-graph'){
+    if(!reactomeGraphPathways.has(value)) return;
+    if(state.scene!==reactomeGraphScene) chooseScene(reactomeGraphScene.id);
+    focus(value);
+    render();
+    return;
+  }
+  if(action.startsWith('exp-matrix-')) return expansionMatrixAction(action,value);
+  if(action==='exp-target-matrix'){
+    const node=pilotNodes.get(value);
+    if(!node) return;
+    Object.assign(state,{view:'matrix',expMatrixQuery:node.standard||node.key,expMatrixCell:node.id+'|',expMatrixPage:0,expMatrixRowPage:0});
+    render();
+    return;
+  }
+  if(action==='exp-graph'){
+    const target=findExpansionGraphTarget(value);
+    if(!target) return;
+    chooseScene(target.scene.id);
+    focus(target.node.id);
+    render();
+    return;
+  }
+  if(action==='family-pick') return pickFamilyNode(value);
+  if(action==='scene'){chooseScene(value);if(['workspace','product','pilot','families'].includes(state.view))state.view='network';}
   if(action.startsWith('pilot-')){
     byId('hits').innerHTML='';
     return pilotAction(action,value);
@@ -364,16 +540,19 @@ function performAction(action,value) {
     if(state.view!=='network'||!project().edges.includes(edge)) focus(edge.from);
     state.edge=value;state.level=3;state.view='network';
   }
-  if(action==='center'){focus(state.scene.focus);state.history=[];}
+  if(action==='center'){focus(state.scene.focus);state.history=[];networkKey=null;}
   if(action==='back'&&state.history.length){state.focus=state.history.pop();state.level=2;state.edge='';}
   if(action==='save'){
-    if(isSaved(value)) state.saved=state.saved.filter(item=>item.scene!==state.scene.id||item.id!==value);
+    const removing=isSaved(value);
+    if(removing) state.saved=state.saved.filter(item=>item.scene!==state.scene.id||item.id!==value);
     else state.saved.push({scene:state.scene.id,id:value});
     persist();
+    explorerAppearance.confirmation(removing?'已移出研究清单':'已加入研究清单');
   }
   if(action==='remove'){
     state.saved=state.saved.filter(item=>item.scene+'|'+item.id!==value);
     persist();
+    explorerAppearance.confirmation('已移出研究清单');
   }
   if(action==='open-saved'||action==='open-saved-product'||action==='search'){
     const [scene,id]=value.split('|');chooseScene(scene);state.source='';focus(id);
@@ -387,11 +566,18 @@ document.addEventListener('click',event=>{
   const target=event.target.closest('[data-action]');
   if(target) {
     if(target.dataset.action==='page-back') restorePage();
-    else trackPage(()=>{if(!followTourClick(target)) performAction(target.dataset.action,target.dataset.value);});
+    else trackPage(()=>{
+      const activate=()=>performAction(target.dataset.action,target.dataset.value);
+      if(!followTourClick(target,activate)) activate();
+    });
   } else if(!event.target.closest('.search')) byId('hits').innerHTML='';
 });
 byId('workspace').addEventListener('click',()=>act('view','workspace'));
 document.addEventListener('change',event=>{
+  if(event.target.id==='appearance'){
+    updateNetworkStyle();
+    refreshFamilyChart();
+  }
   if(['source','species','type'].includes(event.target.id)){
     state[event.target.id]=event.target.value;state.edge='';render();
   }
@@ -399,8 +585,9 @@ document.addEventListener('change',event=>{
 byId('search').addEventListener('input',event=>{
   const query=event.target.value.trim().toLowerCase();
   const hits=query?scenes.flatMap(scene=>scene.nodes.filter(n=>[n.label,n.id,n.sku,n.detail].join(' ').toLowerCase().includes(query)).map(n=>button('search',scene.id+'|'+n.id,[n.label,n.sku||n.detail,n.id.startsWith('T')?n.id:''].filter(Boolean).join(' · ')))).slice(0,10):[];
-  const pilotHits=query?pilotSearch(query,'').slice(0,5).map(node=>pilotButton(node,'试点 · '+pilotKind[node.kind]+' · '+node.name)):[];
+  const pilotHits=query?pilotSearch(query,'').slice(0,5).map(node=>pilotButton(node,(pilotCatalogIsVariant?'扩容':'试点')+' · '+pilotKind[node.kind]+' · '+node.name)):[];
   byId('hits').innerHTML=query?([...hits,...pilotHits].join('')||'<p>无匹配项</p>'):'';
+  explorerAppearance.rows(byId('hits'),'button');
 });
 byId('search').addEventListener('keydown',event=>{
   if(event.key==='Escape')byId('hits').innerHTML='';
@@ -409,5 +596,34 @@ byId('search').addEventListener('keydown',event=>{
 document.addEventListener('keydown',event=>{
   if(event.altKey&&event.key==='ArrowLeft'&&pageHistory.length){event.preventDefault();restorePage();}
 });
-window.addEventListener('resize',()=>chart?.resize());
-render();
+window.addEventListener('resize',()=>{
+  chart?.resize();
+  const session=networkExplosionSession(chart);
+  if(session) paintNetworkExplosion(chart,session);
+  familyChart?.resize();
+});
+networkReducedMotion.addEventListener('change',()=>{
+  updateNetworkStyle();
+  const session=networkExplosionSession(chart);
+  if(session&&networkReducedMotion.matches) moveNetworkExplosion(chart,session,false);
+});
+const catalogScript=document.createElement('script');
+catalogScript.src=pilotCatalogIsVariant?'demo-variant-catalog.js':'demo-catalog.js';
+function reportMissingCatalog(){
+  byId('hero').hidden=true;
+  byId('body').textContent='无法读取 '+catalogScript.getAttribute('src')+'。请重建对应数据集后重开目录。';
+}
+catalogScript.addEventListener('load',()=>{
+  const data=pilotCatalogIsVariant
+    ? (typeof variantPilotData==='undefined'?null:variantPilotData)
+    : (typeof pilotData==='undefined'?null:pilotData);
+  if(!data) return reportMissingCatalog();
+  initializePilotData(data);
+  if(pilotCatalogIsVariant){
+    document.title='Scientific Explorer | Variant 扩容目录';
+    state.view='pilot';
+  }
+  render();
+});
+catalogScript.addEventListener('error',reportMissingCatalog);
+document.head.append(catalogScript);

@@ -133,9 +133,9 @@ th {background:#f2f6fc;color:#37527d}
 #tour-dock:not(:empty) {position:fixed;left:0;right:0;bottom:0;z-index:3;padding:10px 20px;background:#12264a10}
 body:has(#tour-dock:not(:empty)) main {padding-bottom:138px}
 .tour-box {display:grid;grid-template-columns:minmax(170px,auto) 1fr auto;align-items:center;gap:16px;max-width:1200px;margin:0 auto;padding:13px 17px;border-radius:12px;background:#132746;color:white;box-shadow:0 5px 24px #12284948}
-.tour-meta {display:grid;gap:4px;font-size:12px;color:#c8d9f4}
+.tour-meta {display:grid;min-width:0;gap:4px;font-size:12px;color:#c8d9f4}
 .tour-meta label {display:grid;gap:3px}
-.tour-meta select {color:white;background:#263d64;border:1px solid #56709a;padding:4px;border-radius:5px}
+.tour-meta select {width:100%;min-width:0;color:white;background:#263d64;border:1px solid #56709a;padding:4px;border-radius:5px}
 .tour-copy strong {font-size:15px}
 .tour-copy p {margin:2px 0 0;font-size:12px;color:#d3dff3}
 .tour-actions {display:flex;flex-wrap:wrap;gap:5px}
@@ -177,6 +177,8 @@ body:has(#tour-dock:not(:empty)) main {padding-bottom:205px}
 .pilot-record summary {color:var(--ink);font-weight:550}
 .pilot-record[open]>summary {margin-bottom:9px}
 .pilot-record[hidden] {display:none}
+.variant-proof {margin-top:8px;padding:6px 10px;border-left:3px solid var(--line)}
+.variant-proof p {margin:4px 0}
 .pilot-evidence {border-left:3px solid #8fa8d1;margin:8px 0;padding:7px 10px;background:white;overflow-wrap:anywhere}
 .pilot-evidence p {margin:3px 0}
 .pilot-path {padding:9px;margin-top:6px;border-radius:6px;background:#edf3ff}

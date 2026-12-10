@@ -1,4 +1,8 @@
 const uni = id => 'https://www.uniprot.org/uniprotkb/' + id + '/entry';
+const entity = (id, label, type, detail, url, note = '', species = '') =>
+  ({id,label,type,detail,url,note,species});
+const relation = (from,to,label,source,reference,url='',note='') =>
+  ({id:from+'>'+to+':'+label,from,to,label,source,reference,url,note});
 const scenes = [
   {
     "id": "alk",

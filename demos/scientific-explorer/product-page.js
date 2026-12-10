@@ -69,7 +69,7 @@ function productSpecifications(record) {
   const status={InStock:'有库存',OutOfStock:'缺货',PreOrder:'可预订'}[cache.availability?.split('/').pop()];
   return '<p class="product-lead"><strong>货期</strong> '+html(cache.leadTime||protein['货期']||'来源未记录')+
     (status?' <span class="stamp">'+(record.mceFields?.has('availability')?'MCE 占位状态':'商品状态快照')+' · '+status+'</span>':'')+'</p>'+
-    (rows.length?'<div class="table-scroll"><table><thead><tr><th>包装规格</th><th>USD</th><th>CNY</th><th>美国仓</th><th>欧洲仓</th><th>上海仓</th><th>货期</th></tr></thead><tbody>'+
+    (rows.length?'<div class="table-scroll product-specs-table"><table><thead><tr><th>包装规格</th><th>USD</th><th>CNY</th><th>美国仓</th><th>欧洲仓</th><th>上海仓</th><th>货期</th></tr></thead><tbody>'+
     rows.map(row=>'<tr><td>'+html(row.size)+'</td><td>'+amount(row.priceUsd,'$')+'</td><td>'+amount(row.priceRmb,'¥')+'</td><td>'+stock(row.usStock)+'</td><td>'+stock(row.euStock)+'</td><td>'+stock(row.shStock)+'</td><td>'+html(row.leadTime||'未列')+'</td></tr>').join('')+
     '</tbody></table></div><p class="muted">价格及库存采集于 '+html(timestamp(capture)||'未注明时间')+'。上海仓为原采集字段的规格折算数量。</p>'+
     (record.mceFields?.has('sizes')?'<p class="muted">'+mceProductAttribution(record,'MCE 占位·规格供应快照')+'</p>':''):'<p class="muted">本地资料没有规格价格或库存快照。</p>');
@@ -111,7 +111,8 @@ function renderProduct(node) {
     html([node.sku,node.id.startsWith('T')?node.id:'',node.species,cache.cas?'CAS '+cache.cas:''].filter(Boolean).join(' · '))+'</p>'+
     productDescription(node,record)+
     (node.id==='DEMO-P016'?'<div class="review">'+badge('公开来源·已查证','public')+' <b>抗体类型核对</b><p>DailyMed 将 Cetuximab 分子描述为人鼠嵌合 IgG1。页面保留本地供应商原文，分子说明与 DEMO-SKU-016 独立商品规格分别引用。</p>'+link('https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=8bc6397e-4bd8-4d37-a007-a327e4da34d9','官方分子说明 ↗')+'</div>':'')+
-    '<div class="card-actions">'+button('focus',node.id,'在关系图中查看')+(pilotNodes.has('p:'+node.id)?button('pilot-open','p:'+node.id,'打开试点商品页'):'')+button('save',node.id,isSaved(node.id)?'移出研究清单':'加入研究清单')+'</div>'+link(url,'打开供应商商品资料 ↗')+'</div>'+
+    '<div class="card-actions">'+button('focus',node.id,'在关系图中查看')+(pilotNodes.has('p:'+node.id)?button('pilot-open','p:'+node.id,'打开试点商品页'):'')+button('save',node.id,isSaved(node.id)?'移出研究清单':'加入研究清单')+'</div>'+
+    (node.id==='DEMO-P012'?renderExpansionNavigation(pilotNodes.get('p:'+node.id)):'')+link(url,'打开供应商商品资料 ↗')+'</div>'+
     '<aside class="product-summary"><h3>供应与身份</h3><dl><dt>商品编号</dt><dd>'+html(node.sku||node.id)+'</dd><dt>资料来源</dt><dd>'+
     productOrigin(node)+' '+html(cache.fetchedAt?'采集器快照':record.proteinSource?'本地蛋白来源表':record.catalog?'商品索引':'供应商公开资料')+
     '</dd><dt>货期</dt><dd>'+html(cache.leadTime||protein['货期']||'来源未记录')+'</dd></dl></aside></section>'+

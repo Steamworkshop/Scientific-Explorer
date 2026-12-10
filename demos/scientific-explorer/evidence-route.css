@@ -1,0 +1,189 @@
+.evidence-route {
+  --route-surface:#f1f5fd;
+  --route-selected:#e7efff;
+  --route-signal:#3e5ba0;
+  --route-wire:#a5b4cd;
+  --route-radius:8px;
+  border-top:3px solid var(--route-signal);
+  container-type:inline-size;
+}
+
+:root:is([data-appearance="ice"],[data-appearance="yellow"],[data-appearance="coral"]) .evidence-route {
+  --route-surface:var(--bench-chip);
+  --route-selected:var(--bench-signal);
+  --route-signal:var(--coral-strong,#26343a);
+  --route-wire:#788c94;
+  --route-radius:0;
+}
+
+.evidence-route h2 {margin-bottom:13px}
+.evidence-route-layout {display:grid;gap:15px}
+.evidence-route-diagram {
+  --route-gap:24px;
+  --branch-gap:8px;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) var(--route-gap) minmax(0,1.15fr) minmax(0,1.25fr);
+  align-items:center;
+  min-width:0;
+  padding:12px;
+  border:1px solid var(--line);
+  border-radius:var(--route-radius);
+  background:var(--route-surface);
+}
+
+.evidence-route-stop button {
+  display:grid;
+  gap:1px;
+  width:100%;
+  min-height:70px;
+  padding:8px 10px;
+  color:var(--ink);
+  text-align:left;
+  border-radius:var(--route-radius);
+  transition:background-color 150ms ease-out,border-color 150ms ease-out;
+}
+
+.evidence-route-stop button[aria-pressed="true"] {
+  background-color:var(--route-selected);
+  border-color:var(--route-signal);
+  font-weight:inherit;
+}
+
+.evidence-route-stop button:not([aria-pressed="true"]):hover {border-color:var(--route-signal)}
+.evidence-route-stop strong {font-size:15px;line-height:1.25;overflow-wrap:anywhere}
+.evidence-route-stop small {font-size:11px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.evidence-route-type {color:var(--muted);font-size:11px;font-weight:650}
+.evidence-route-join {position:relative;height:1px;background:var(--route-signal);margin-right:3px}
+.evidence-route-join::after {
+  position:absolute;
+  right:0;
+  top:50%;
+  width:5px;
+  height:5px;
+  border-right:1px solid var(--route-signal);
+  border-top:1px solid var(--route-signal);
+  content:"";
+  transform:translateY(-50%) rotate(45deg);
+}
+
+.evidence-route-branches {
+  position:relative;
+  display:grid;
+  grid-template-rows:1fr 1fr;
+  gap:var(--branch-gap);
+  padding-left:var(--route-gap);
+}
+
+.evidence-route-branches::before,
+.evidence-route-branches::after,
+.evidence-route-branches .evidence-route-stop::before {
+  position:absolute;
+  background:var(--route-wire);
+  content:"";
+  transition:background-color 150ms ease-out;
+}
+
+.evidence-route-branches::before {
+  top:50%;
+  left:0;
+  width:calc(var(--route-gap) / 2);
+  height:1px;
+}
+
+.evidence-route-branches::after {
+  top:calc((100% - var(--branch-gap)) / 4);
+  bottom:calc((100% - var(--branch-gap)) / 4);
+  left:calc(var(--route-gap) / 2);
+  width:1px;
+}
+
+.evidence-route-branches .evidence-route-stop {position:relative}
+.evidence-route-branches .evidence-route-stop::before {
+  top:50%;
+  right:100%;
+  width:calc(var(--route-gap) / 2);
+  height:1px;
+}
+
+.evidence-route:is([data-route-selection="axitinib"],[data-route-selection="vandetanib"]) .evidence-route-branches::before,
+.evidence-route[data-route-selection="axitinib"] [data-route-stop="axitinib"]::before,
+.evidence-route[data-route-selection="vandetanib"] [data-route-stop="vandetanib"]::before {
+  background:var(--route-signal);
+}
+
+.evidence-route-inspection {
+  min-width:0;
+  padding:13px;
+  border:1px solid var(--line);
+  border-left:3px solid var(--route-signal);
+  border-radius:0 var(--route-radius) var(--route-radius) 0;
+}
+
+.evidence-route-inspection-content {animation:evidence-route-reveal 180ms ease-out both}
+.evidence-route-provenance,.evidence-route-actions {display:flex;gap:5px 9px;flex-wrap:wrap;align-items:center}
+.evidence-route-provenance {margin-bottom:6px}
+.evidence-route-endpoints {margin-bottom:3px;font-weight:600}
+.evidence-route-reference code {font-size:12px;overflow-wrap:anywhere}
+.evidence-route-actions a {padding-block:5px}
+.evidence-route-actions button {font-weight:650}
+
+@keyframes evidence-route-reveal {
+  from {opacity:0;transform:translateY(3px)}
+  to {opacity:1;transform:translateY(0)}
+}
+
+@container (min-width:790px) {
+  .evidence-route-layout {grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:stretch}
+}
+
+@container (max-width:465px) {
+  .evidence-route-diagram {
+    --route-gap:18px;
+    grid-template-columns:minmax(0,1fr);
+    padding:10px;
+  }
+  .evidence-route-stop button {min-height:53px}
+  .evidence-route-join {
+    justify-self:center;
+    width:1px;
+    height:calc(var(--route-gap) - 3px);
+    margin:0 0 3px;
+  }
+  .evidence-route-join::after {top:auto;bottom:0;right:auto;left:50%;transform:translateX(-50%) rotate(135deg)}
+  .evidence-route-branches {
+    grid-template-rows:auto;
+    grid-template-columns:1fr 1fr;
+    padding:var(--route-gap) 0 0;
+  }
+  .evidence-route-branches::before {
+    top:0;
+    left:50%;
+    width:1px;
+    height:calc(var(--route-gap) / 2);
+  }
+  .evidence-route-branches::after {
+    top:calc(var(--route-gap) / 2);
+    left:calc((100% - var(--branch-gap)) / 4);
+    right:calc((100% - var(--branch-gap)) / 4);
+    bottom:auto;
+    width:auto;
+    height:1px;
+  }
+  .evidence-route-branches .evidence-route-stop::before {
+    top:auto;
+    bottom:100%;
+    left:50%;
+    right:auto;
+    width:1px;
+    height:calc(var(--route-gap) / 2);
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .evidence-route *,
+  .evidence-route *::before,
+  .evidence-route *::after {
+    animation:none !important;
+    transition:none !important;
+  }
+}

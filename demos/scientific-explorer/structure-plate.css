@@ -1,0 +1,73 @@
+.molecule-plate-stage {
+  height:clamp(265px,42vh,420px);
+  isolation:isolate;
+  background:#dfe8de;
+}
+.molecule-3d .molecule-plate-stage button.molecule-plate {
+  position:absolute;
+  inset:0;
+  z-index:1;
+  display:grid;
+  grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+  align-items:center;
+  gap:10px;
+  width:100%;
+  padding:clamp(14px,3vw,42px);
+  clip-path:none;
+  border:0;
+  border-radius:0;
+  background:#dfe8de;
+  color:#16332a;
+  text-align:left;
+  transition:opacity 240ms cubic-bezier(.16,1,.3,1),visibility 0ms;
+}
+.molecule-plate-copy {display:grid;gap:9px;min-width:0}
+.molecule-plate-copy strong {font-size:clamp(18px,3.1vw,38px);font-weight:750;line-height:1.2}
+.molecule-plate-record {color:#314e45;font-size:clamp(11px,1.2vw,14px);font-variant-numeric:tabular-nums}
+.molecule-plate-action {
+  display:block;
+  justify-self:start;
+  margin-top:10px;
+  padding:7px 11px;
+  border:1px solid currentColor;
+  font-weight:700;
+  background:#fbfdfa;
+  transition:background-color 140ms ease,transform 100ms ease;
+}
+.molecule-plate img {width:100%;height:100%;min-height:0;object-fit:contain}
+.molecule-plate:hover .molecule-plate-action,
+.molecule-plate:focus-visible .molecule-plate-action {background:var(--bench-signal,#d9eaff)}
+.molecule-plate:active .molecule-plate-action {transform:translateY(1px)}
+.molecule-plate:focus-visible {outline:2px solid currentColor;outline-offset:-4px}
+.molecule-plate-stage[data-stage="loading"] .molecule-plate[aria-disabled="true"] {
+  opacity:1;
+  cursor:wait;
+}
+.molecule-plate-stage[data-stage="model"] .molecule-plate {
+  opacity:0;
+  visibility:hidden;
+  pointer-events:none;
+  transition-delay:0ms,240ms;
+}
+.molecule-plate-stage .molecule-3d-mount {background:white}
+@media(min-width:1100px) {
+  .molecule-plate-stage .molecule-plate-copy {max-width:31%}
+  .molecule-3d .molecule-plate-stage button.molecule-plate {display:flex}
+  .molecule-plate-stage .molecule-plate img {
+    position:absolute;
+    left:50%;
+    width:34%;
+    height:90%;
+    transform:translateX(-50%);
+  }
+}
+@media(max-width:680px) {
+  .molecule-plate-stage .molecule-plate {grid-template-columns:minmax(0,1fr) minmax(0,.9fr)}
+  .molecule-plate-action {font-size:12px}
+}
+@media(prefers-reduced-motion:reduce) {
+  .molecule-plate-stage .molecule-plate,
+  .molecule-plate-stage[data-stage="model"] .molecule-plate,
+  .molecule-plate-action {transition:none}
+  .molecule-plate:active .molecule-plate-action {transform:none}
+}
